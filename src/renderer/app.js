@@ -15,7 +15,7 @@ const App = {
     recipes: [],
     settings: {
       fontSize: 13, fontFamily: '', shell: '', notifyOnDone: true, notifyOnWaiting: true,
-      lineHeight: 1, letterSpacing: 0, minContrast: 1, showPromptInput: false,
+      lineHeight: 1, letterSpacing: 0, minContrast: 1, showPromptInput: true,
       contextWarnClaudeK: 200, contextWarnCodexPct: 60
     },
     sessions: [],   // { id, projectId, title, status, cwd }
@@ -430,7 +430,7 @@ const App = {
   // 프롬프트 입력창에 있으면 터미널로 되돌리고, 그 밖(사이드바·탐색기 등)에 있으면
   // 입력창으로 들여보낸다. 세션이 죽어 입력창이 잠긴 경우에만 터미널로 보낸다.
   isPromptInputEnabled() {
-    return App.state.settings.showPromptInput === true;
+    return App.state.settings.showPromptInput !== false;
   },
 
   toggleTerminalPromptFocus() {
