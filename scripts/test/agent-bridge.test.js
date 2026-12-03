@@ -35,6 +35,42 @@ exports.run = async function (t) {
   await sb.__b.handle({ reqId: 'r3', kind: 'zzz', sessionId: 'x' });
   t.check('알 수 없는 kind 도 한 번 답한다', replies.length === 3 && replies[2][1] === false);
 
+  // 자식 탭 때문에 늘린 분할은 자식이 닫히면 되돌린다
+  {
+    const MODES = { '1x1': 1, '2x1': 2, '2x2': 4 };
+    sb.SPLIT_MODES = Object.keys(MODES).map((id) => ({ id, cols: MODES[id], rows: 1 }));
+    const split = { mode: '1x1', panes: ['p', null, null, null] };
+    Object.assign(sb.App, {
+      split,
+      state: { sessions: [{ id: 'p' }, { id: 'c1' }, { id: 'c2' }], drafts: {} },
+      paneIndexForSession: (id) => split.panes.slice(0, MODES[split.mode]).indexOf(id),
+      splitVisiblePanes: () => split.panes.slice(0, MODES[split.mode]),
+      isSplit: () => MODES[split.mode] > 1,
+      firstEmptyPane: () => split.panes.slice(0, MODES[split.mode]).findIndex((x) => !x),
+      setSplitMode: (m) => { split.mode = m; },
+      saveSplitState() {}, renderSplit() {},
+    });
+    sb.TerminalView.syncLayout = () => {};
+    const close = (id) => {
+      sb.App.state.sessions = sb.App.state.sessions.filter((x) => x.id !== id);
+      split.panes = split.panes.map((x) => (x === id ? null : x));
+      sb.__b.onSessionClosed(id);
+    };
+    sb.__b._place('c1', 'p');
+    sb.__b._place('c2', 'p');
+    t.check('자식 둘이면 2x2 로 늘어난다', split.mode === '2x2' && split.panes.join() === 'p,c1,c2,');
+    close('c2');
+    t.check('나중 자식을 닫으면 2x1 로', split.mode === '2x1');
+    close('c1');
+    t.check('마지막 자식을 닫으면 단일 화면으로', split.mode === '1x1');
+    sb.App.state.sessions.push({ id: 'c3' });
+    sb.__b._place('c3', 'p');
+    split.mode = '2x2'; // 사용자가 직접 모양을 바꿨다
+    close('c3');
+    t.check('사용자가 바꾼 분할은 건드리지 않는다', split.mode === '2x2' && sb.__b._grown.length === 0);
+    sb.App.state = { sessions: [], drafts: {} };
+  }
+
   const S = (id) => ({ id });
   const flat = (list, tree) => sb.__o(list, tree).map((r) => r.session.id + ':' + r.depth).join(',');
   t.check('트리 없으면 원래 순서', flat([S('a'), S('b')], {}) === 'a:0,b:0');

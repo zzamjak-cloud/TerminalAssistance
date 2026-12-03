@@ -985,6 +985,8 @@ const App = {
     App._lastNotifyAt.delete(id);
     App.releasePaneSession(id); // 분할 패널 배정 해제 — 빈 패널은 피커로 복귀
     TerminalView.dispose(id);
+    // 에이전트가 이 탭을 띄우며 늘린 분할이 있으면 되돌린다
+    if (typeof AgentBridge !== 'undefined') AgentBridge.onSessionClosed(id);
     if (App.state.activeId === id) {
       const next = App.state.sessions[App.state.sessions.length - 1];
       App.state.activeId = null;
