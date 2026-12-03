@@ -674,7 +674,6 @@ Object.assign(App, {
             ${group(tr('에이전트 조작'), '', tr('에이전트가 MCP·ta 명령으로 새 탭을 띄우고, 자기가 띄운 탭에 프롬프트를 보내고 결과를 읽습니다. 사용자가 연 탭은 건드릴 수 없고, 허가 승인은 사람만 합니다. 켠 뒤 새로 연 탭부터 적용됩니다.'))}
             ${toggle('m-agent-control', st.agentControl === true, tr('에이전트 조작 허용'), '')}
             ${agentApi ? row(tr('Claude Code 에 등록'), tr('터미널에서 한 번 실행하세요'), `<input type="text" id="m-agent-claude-cmd" class="mono" readonly spellcheck="false" value="${escapeHtml(agentApi.claudeCommand || '')}"><button type="button" class="btn" id="m-agent-claude-copy">${tr('복사')}</button>`) : ''}
-            ${row(tr('위임 프리셋 추가'), tr('에이전트 탭에서 누르면 그 에이전트가 다른 탭에 일을 맡기는 프롬프트 프리셋 두 개를 전역 프리셋에 더합니다.'), `<button type="button" class="btn" id="m-agent-presets">${tr('위임 프리셋 추가')}</button>`)}
             ${agentApi ? toggle('m-mcp-codex', !!agentApi.codexRegistered, tr('Codex 에 등록'), '~/.codex/config.toml') : ''}
             ${toggle('m-kill-bg', st.killBackgroundOnClose !== false, tr('닫을 때 백그라운드 프로세스도 종료'), tr("탭·앱을 닫을 때 그 세션이 띄운 서버·백그라운드 작업을 함께 끝냅니다. 끄면 남은 것을 사이드바 아래 '백그라운드'에서 볼 수 있습니다. (macOS·Linux)"))}
           </section>
@@ -725,28 +724,6 @@ Object.assign(App, {
         };
         agentCtl.onchange = syncAgentCtl;
         syncAgentCtl();
-        // 프롬프트 프리셋 — 에이전트 탭에서 누르면 그 텍스트가 에이전트에게 입력된다
-        const presetBtn = m.querySelector('#m-agent-presets');
-        presetBtn.onclick = async () => {
-          if (presetBtn.disabled) return;
-          // [원문 이름, 표시 이름, 프롬프트] — 언어를 바꿔 다시 눌러도 중복되지 않게 두 이름 모두로 거른다
-          const defs = [
-            ['Codex에게 변경 리뷰 맡기기', tr('Codex에게 변경 리뷰 맡기기'), tr('terminal-assistance MCP 도구로 새 탭에서 codex를 실행해(wait ready), 현재 git 변경사항(git diff)을 리뷰해 달라고 보내고(send_prompt), 끝날 때까지 기다린 뒤(wait done) read_result로 결과를 받아 핵심 지적만 정리해줘. 파일은 고치지 말라고 함께 전해줘.')],
-            ['다른 에이전트와 나눠서 조사', tr('다른 에이전트와 나눠서 조사'), tr('지금 하려는 일을 독립적인 조사 2개로 나눠서, terminal-assistance MCP 도구로 새 탭 두 개에 각각 맡겨줘(new_session → wait ready → send_prompt). 둘 다 끝나면(wait done) read_result로 결과를 받아 합쳐서 정리해줘. 하위 탭에는 파일을 고치지 말고 조사만 하라고 전해줘.')],
-          ];
-          let added = 0;
-          presetBtn.disabled = true; // 저장을 기다리는 사이 두 번 눌려 중복 추가되지 않게
-          try {
-            for (const [ko, label, command] of defs) {
-              if (App.state.presets.some((p) => !p.projectId && (p.label === label || p.label === ko || p.label === ((window.I18N_DICT || {}).en || {})[ko]))) continue;
-              App.state.presets.push(await ta.addPreset({ label, command, projectId: null, color: null }));
-              added++;
-            }
-          } catch (e) { alert(tr('저장 실패: ') + e); return; }
-          finally { presetBtn.disabled = false; }
-          if (added && App.renderPanePresets) App.renderPanePresets();
-          alert(added ? tr('위임 프리셋 {n}개를 추가했습니다.', { n: added }) : tr('이미 추가되어 있습니다.'));
-        };
         const copyBtn = m.querySelector('#m-agent-claude-copy');
         if (copyBtn) copyBtn.onclick = () => {
           const v = m.querySelector('#m-agent-claude-cmd').value;
