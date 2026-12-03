@@ -178,11 +178,47 @@ function startSessionTitleRename(id, restore) {
 // 상태 전이 시 전체 재구축 대신 해당 세션 행의 태그만 교체.
 // 전체 재구축은 호버 표시가 깜빡이고 드래그 중이던 요소가 DOM 에서 떨어져 나가는 부작용이 있다.
 // 행이 없으면(프로젝트 접힘 → mini-dots 표시 등) 전체 렌더로 폴백.
+// 허가 대기로 들어가거나 빠지는 전이는 상단 바로가기 목록도 바뀌므로 전체를 다시 그린다.
 function updateSessionStatus(s) {
   const row = document.querySelector(`#project-list .session-row[data-sid="${s.id}"]`);
-  if (!row) { renderSidebar(); return; }
+  if (!row || row.dataset.status === 'waiting' || s.status === 'waiting') { renderSidebar(); return; }
+  row.dataset.status = s.status;
+  row.className = sessionRowClass(s, App.state.activeId);
   const tag = row.querySelector('.status-tag');
   if (tag) tag.replaceWith(statusTag(s.status));
+}
+
+function sessionRowClass(s, activeId) {
+  return 'session-row s-' + s.status + (s.id === activeId ? ' active' : '');
+}
+
+// 허가 대기 세션 바로가기 — 목록 맨 위에 복제해 보여줄 뿐, 원래 자리(⌘1~9 순서)는 그대로 둔다
+function renderWaitingQuick(list, sessions, projects) {
+  const waiting = sessions.filter((s) => s.status === 'waiting');
+  if (!waiting.length) return;
+  const box = document.createElement('div');
+  box.className = 'waiting-quick';
+  const head = document.createElement('div');
+  head.className = 'waiting-quick-head';
+  head.textContent = tr('허가 대기 {n}', { n: waiting.length });
+  box.appendChild(head);
+  for (const s of waiting) {
+    const row = document.createElement('div');
+    row.className = 'waiting-quick-row';
+    const t = document.createElement('span');
+    t.className = 'wq-title';
+    t.textContent = s.title;
+    const p = projects.find((x) => x.id === s.projectId);
+    const pn = document.createElement('span');
+    pn.className = 'wq-proj';
+    pn.textContent = p ? p.name : tr('일반 터미널');
+    row.appendChild(t);
+    row.appendChild(pn);
+    row.title = tr('이 세션으로 이동 — 터미널에서 직접 답하세요');
+    row.onclick = () => App.activateSession(s.id);
+    box.appendChild(row);
+  }
+  list.appendChild(box);
 }
 
 function renderSidebar() {
@@ -195,8 +231,9 @@ function renderSidebar() {
 
   const sessionRow = (s) => {
     const row = document.createElement('div');
-    row.className = 'session-row' + (s.id === activeId ? ' active' : '');
+    row.className = sessionRowClass(s, activeId);
     row.dataset.sid = s.id; // 상태 전이 시 증분 갱신용
+    row.dataset.status = s.status;
     const t = document.createElement('span');
     t.className = 'session-title';
     t.textContent = s.title;
@@ -249,6 +286,8 @@ function renderSidebar() {
     return row;
   };
 
+  if (!projectSearchQuery) renderWaitingQuick(list, sessions, projects);
+
   // ── '일반 터미널' 고정 블록 (목록 최상단) ──
   // 프로젝트에 속하지 않은 세션(홈 디렉토리 터미널)의 상주 프로젝트.
   // 세션이 없어도 항상 표시 — 신규 일반 세션은 여기의 ＋ 로 추가한다. (검색 중엔 이름이 일치할 때만)
@@ -273,6 +312,11 @@ function renderSidebar() {
       chev.className = 'chevron';
     }
     row.appendChild(chev);
+
+    const homeBar = document.createElement('span');
+    homeBar.className = 'project-bar';
+    homeBar.style.background = 'transparent'; // 이름 시작 위치를 프로젝트들과 맞추는 빈 자리
+    row.appendChild(homeBar);
 
     const name = document.createElement('span');
     name.className = 'project-name';
@@ -365,7 +409,7 @@ function renderSidebar() {
     }
     row.appendChild(chev);
 
-    // 컬러 아이콘 대신 프로젝트 이름에 색상 적용
+    // 프로젝트 색은 이름 앞 막대에만 쓴다 — 이름까지 칠하면 상태색(완료=파랑 등)과 헷갈린다
     // 워크트리는 브랜치를 다루는 항목이라는 걸 이름 앞에서 바로 알린다
     if (isWorktree) {
       const mark = document.createElement('span');
@@ -375,11 +419,15 @@ function renderSidebar() {
       row.appendChild(mark);
     }
 
+    const bar = document.createElement('span');
+    bar.className = 'project-bar';
+    // 라이트 테마에서 밝은 프로젝트 색이 배경에 묻히지 않도록 명도를 눌러 쓴다
+    if (p.color) bar.style.background = Theme.adjustText(p.color);
+    row.appendChild(bar);
+
     const name = document.createElement('span');
     name.className = 'project-name';
     name.textContent = p.name;
-    // 라이트 테마에서 밝은 프로젝트 색이 배경에 묻히지 않도록 명도를 눌러 쓴다
-    name.style.color = p.color ? Theme.adjustText(p.color) : '';
     row.appendChild(name);
 
     // 접힌 상태에서도 세션 상태가 보이도록 미니 점 요약

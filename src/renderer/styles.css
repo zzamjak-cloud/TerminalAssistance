@@ -155,6 +155,18 @@ button:disabled:hover { border-color: var(--border); }
 .project-row.active { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent-strong); }
 .project-row.active:hover { background: var(--accent-tint-hi); }
 .project-name { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-bar { flex: none; width: 3px; height: 13px; border-radius: 2px; background: var(--fg-dim); }
+/* 허가 대기 바로가기 — 목록 맨 위, 대기 세션이 있을 때만 */
+.waiting-quick {
+  margin: 0 0 6px; padding: 6px 4px 4px;
+  border: 1px solid var(--waiting-tint-hi); border-radius: 8px;
+  background: color-mix(in srgb, var(--waiting) 7%, transparent);
+}
+.waiting-quick-head { padding: 0 8px 4px; font-size: 11px; font-weight: 700; color: var(--waiting); }
+.waiting-quick-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; cursor: pointer; color: var(--fg); }
+.waiting-quick-row:hover { background: var(--waiting-tint); }
+.wq-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wq-proj { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--fg-dim); }
 .project-actions { display: none; gap: 0; }
 .project-row:hover .project-actions { display: flex; }
 .project-actions button { padding: 0 3px; font-size: 15px; line-height: 1; border: none; background: none; color: var(--fg-dim); }
@@ -206,6 +218,9 @@ button:disabled:hover { border-color: var(--border); }
   color: var(--fg-dim);
 }
 .session-row:hover { background: var(--bg-hover); }
+/* 진행 중·허가 대기 세션은 또렷하게, 허가 대기는 옅은 주황 바탕으로 목록 안에서도 드러낸다 */
+.session-row.s-running, .session-row.s-waiting { color: var(--fg); }
+.session-row.s-waiting:not(.active) { background: var(--waiting-tint); }
 /* 현재 보고 있는 세션: 진한 파랑 배경 + 좌측 파랑 바 (전역 프리셋 칩과 같은 톤) */
 .session-row.active {
   background: var(--accent-fill);

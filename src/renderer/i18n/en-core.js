@@ -17,6 +17,7 @@ Object.assign((window.I18N_DICT = window.I18N_DICT || { en: {} }).en, {
   '{n}시간': '{n}h',
   '{name} 남은 사용량:': '{name} remaining usage:',
   '남은 양': 'left',
+  '이 세션으로 이동 — 터미널에서 직접 답하세요': 'Go to this session — answer in the terminal',
   '{label} {pct}% 남음': '{label} {pct}% left',
   '리셋 {time}': 'resets {time}',
   '플랜: {plan}': 'Plan: {plan}',
