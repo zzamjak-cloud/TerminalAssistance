@@ -450,6 +450,7 @@ fn router() -> Router {
         .route("/v1/sessions/{id}/output", get(read_output))
         .route("/v1/sessions/{id}/result", get(read_result))
         .route("/v1/sessions/{id}/wait", get(wait_session))
+        .route("/v1/sessions/{id}/close", post(close_session))
 }
 
 /// 호출 탭 id. 브라우저(Origin)·DNS rebinding(Host) 요청과 닫힌 탭의 토큰은 거부한다
@@ -711,6 +712,15 @@ async fn read_output(Path(id): Path<String>, headers: HeaderMap, RawQuery(q): Ra
     let lines = query_param(q.as_deref(), "lines").and_then(|v| v.parse::<u32>().ok()).unwrap_or(100).clamp(1, 2000);
     let v = ask_ui("output", &id, json!({ "lines": lines }), UI_TIMEOUT).await?;
     Ok(Json(json!({ "text": ui_text(&v) })))
+}
+
+/// 자식 탭을 닫는다 — 화면이 닫아야 분할 패널·예약 큐까지 함께 정리된다.
+/// 닫힌 탭의 자식들은 기존 규칙대로 위 탭(이 호출자 쪽)으로 올라간다.
+async fn close_session(Path(id): Path<String>, headers: HeaderMap) -> ApiResult {
+    let caller = authorize(&headers)?;
+    check_target(&caller, &id)?;
+    ask_ui("close", &id, json!({}), UI_TIMEOUT).await?;
+    Ok(Json(json!({ "closed": id })))
 }
 
 fn ui_text(v: &Value) -> String {

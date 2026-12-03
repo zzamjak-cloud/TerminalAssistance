@@ -83,6 +83,7 @@ id, 표시 이름, 실행 명령 감지 패턴, 이어하기 인자(--resume 등
     기존 예약 큐 규칙 그대로. 화면이 전달을 마치면 ticket 을 백엔드에 알린다. 화면이 응답하지 않으면 503.
 - `GET /v1/sessions/{id}/output?lines=N` — **화면(xterm)에 그려진 버퍼**의 끝 N 줄. 원시 스크롤백은 TUI 의 커서 이동·
   다시 그리기로 읽을 수 없어서 쓰지 않는다.
+- `POST /v1/sessions/{id}/close` — 자식 탭 닫기 (화면이 닫아 분할 패널·예약 큐까지 정리). `ta close`, MCP `close_session`.
 - `GET /v1/sessions/{id}/wait?for=ready|agent|done|waiting&timeout=초` — 한 번에 최대 45초(MCP 도구 시간 제한 안쪽).
   아직이면 {status:"pending"} 을 돌려주고 호출 측이 다시 부른다(CLI 는 내부에서 반복).
   - agent: 전경에 에이전트가 뜰 때까지 (새 탭에서 codex 실행 직후 등).

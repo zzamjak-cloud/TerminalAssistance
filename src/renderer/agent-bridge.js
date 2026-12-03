@@ -143,6 +143,7 @@ const AgentBridge = {
       if (req.kind === 'run') value = await this._run(req);
       else if (req.kind === 'prompt') value = await this._prompt(req);
       else if (req.kind === 'output') value = this._output(req);
+      else if (req.kind === 'close') { await App.closeSession(req.sessionId); value = null; }
       else throw new Error('unknown_kind');
     } catch (e) {
       ok = false;
