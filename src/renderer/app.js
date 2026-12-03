@@ -98,6 +98,10 @@ const App = {
         App.onDone(s, busyMs);
         // 반복 done 이벤트가 다음 예약까지 소진하지 않도록 실제 실행 완료 전이만 처리한다.
         if (prevStatus === 'running') App.handleQueuedDone(sessionId);
+      } else if (status === 'idle' && prevStatus === 'running' && App.queueHeadFromAgent(sessionId)) {
+        // 에이전트가 보낸 예약은 짧은 출력 뒤 idle 로 끝난 턴에서도 진행한다 — 막 띄운 codex 처럼
+        // 시작 출력이 짧으면 done 을 거치지 않아 큐가 영영 깨지 않는다
+        App.handleQueuedDone(sessionId);
       } else {
         App.clearDoneTimers(sessionId); // 새 작업 시작/입력 등으로 done 이탈 → 확인 추적 취소
       }

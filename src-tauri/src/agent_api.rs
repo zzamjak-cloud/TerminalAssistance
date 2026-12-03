@@ -624,15 +624,17 @@ async fn create_session(headers: HeaderMap, body: Bytes) -> ApiResult {
     .map_err(|e| ApiErr::new(StatusCode::INTERNAL_SERVER_ERROR, "create_failed", e.to_string()))??;
     let mut out = serde_json::to_value(&info).unwrap_or_else(|_| json!({ "id": info.id }));
     out["parent"] = json!(caller);
-    if let Some(cmd) = command {
-        // 명령 실패는 탭 생성 실패가 아니다 — 탭 정보와 함께 사유를 돌려준다
-        match ask_ui("run", &info.id, json!({ "command": cmd }), RUN_TIMEOUT).await {
-            Ok(_) => out["commandSent"] = json!(true),
-            Err(e) => {
-                out["commandSent"] = json!(false);
-                out["commandError"] = json!(format!("{}: {}", e.1, e.2));
-            }
+    // 명령이 없어도 화면에 알린다 — 부모 탭 옆 분할 패널에 띄우는 것은 화면이 한다.
+    // 명령 실패는 탭 생성 실패가 아니다 — 탭 정보와 함께 사유를 돌려준다
+    let has_cmd = command.is_some();
+    match ask_ui("run", &info.id, json!({ "command": command, "parentId": caller }), RUN_TIMEOUT).await {
+        Ok(_) if has_cmd => out["commandSent"] = json!(true),
+        Ok(_) => {}
+        Err(e) if has_cmd => {
+            out["commandSent"] = json!(false);
+            out["commandError"] = json!(format!("{}: {}", e.1, e.2));
         }
+        Err(_) => {}
     }
     Ok(Json(out))
 }

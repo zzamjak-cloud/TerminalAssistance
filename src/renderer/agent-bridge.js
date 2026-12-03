@@ -34,10 +34,33 @@ const AgentBridge = {
     return Number(req.deadlineMs) > 0 && Date.now() > Number(req.deadlineMs);
   },
 
-  // 에이전트가 띄운 탭에 명령을 실행한다 — 포커스·활성 세션은 건드리지 않는다
+  // 화면이 가득 찼을 때 한 단계 큰 분할로 — 기존 패널 배치는 setSplitMode 가 유지한다
+  NEXT_SPLIT: { '1x1': '2x1', '2x1': '2x2', '1x2': '2x2', '2x2': '3x2', '3x1': '3x2', '1x3': '2x3', '4x1': '3x2' },
+
+  // 부모 탭이 화면에 보이면 자식 탭을 옆 분할 패널에 띄운다 (포커스는 부모에 그대로).
+  // 부모가 화면에 없으면 사이드바에만 추가된다 — 사용자가 보던 화면을 바꾸지 않는다.
+  _place(childId, parentId) {
+    if (!parentId || App.paneIndexForSession(parentId) < 0) return;
+    if (App.splitVisiblePanes().includes(childId)) return;
+    if (App.firstEmptyPane() < 0 || !App.isSplit()) {
+      const next = this.NEXT_SPLIT[App.split.mode];
+      if (!next) return;
+      App.setSplitMode(next);
+    }
+    const idx = App.firstEmptyPane();
+    if (idx < 0) return;
+    App.split.panes[idx] = childId;
+    App.saveSplitState();
+    App.renderSplit();
+    TerminalView.syncLayout();
+  },
+
+  // 에이전트가 띄운 탭을 배치하고 명령을 실행한다 — 포커스·활성 세션은 건드리지 않는다
   async _run(req) {
-    const { sessionId: id, command } = req;
+    const { sessionId: id, command, parentId } = req;
     if (!(await this._waitView(id))) throw new Error('no_view');
+    try { this._place(id, parentId); } catch (e) { console.warn('분할 배치 실패:', e); }
+    if (!command) return null;
     await this._sleep(this.SHELL_START_MS);
     if (!TerminalView.views.has(id)) throw new Error('no_view');
     if (this._expired(req)) throw new Error('expired');

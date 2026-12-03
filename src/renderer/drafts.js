@@ -309,6 +309,12 @@ Object.assign(App, {
     }
   },
 
+  // 예약 큐 맨 앞이 에이전트(ta·MCP)가 보낸 항목인가
+  queueHeadFromAgent(sessionId) {
+    const head = (App.state.drafts[App.queueKey(sessionId)] || [])[0];
+    return !!(head && head.ticket);
+  },
+
   // 큐 진행은 PromptQueue 가 맡는다 — 전달을 확인한 뒤에만 큐에서 지운다(유실 0).
   handleQueuedDone(sessionId) {
     // 업데이트 후 자동 이어하기를 기다리는 빈 셸에 예약 프롬프트가 먼저 들어가지 않게 한다
