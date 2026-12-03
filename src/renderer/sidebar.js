@@ -188,6 +188,21 @@ function updateSessionStatus(s) {
   if (tag) tag.replaceWith(statusTag(s.status));
 }
 
+// 폴딩 표시 겸 프로젝트 색 표시 — 한 자리에 둔다. 펼침 = 프로젝트 색 ❯(90도),
+// 접힘·세션 없음 = 프로젝트 색 막대. 색이 없으면 기본 글자색 계열.
+function foldMarker(foldable, folded, color, onToggle) {
+  const el = document.createElement('span');
+  const open = foldable && !folded;
+  el.className = 'chevron ' + (open ? 'open' : 'bar');
+  el.textContent = open ? '❯' : '';
+  if (color) el.style.color = color;
+  if (foldable) {
+    el.title = folded ? tr('펼치기') : tr('접기');
+    el.onclick = (e) => { e.stopPropagation(); onToggle(); };
+  }
+  return el;
+}
+
 function sessionRowClass(s, activeId) {
   return 'session-row s-' + s.status + (s.id === activeId ? ' active' : '');
 }
@@ -302,21 +317,8 @@ function renderSidebar() {
     const row = document.createElement('div');
     row.className = 'project-row' + (orphans.some((s) => s.id === activeId) ? ' active' : '');
 
-    const chev = document.createElement('span');
-    if (orphans.length) {
-      chev.className = 'chevron ' + (folded ? 'folded' : 'open');
-      chev.textContent = '❯';
-      chev.title = folded ? tr('펼치기') : tr('접기');
-      chev.onclick = (e) => { e.stopPropagation(); Collapsed.toggle(HOME_FOLD_KEY); renderSidebar(); };
-    } else {
-      chev.className = 'chevron';
-    }
+    const chev = foldMarker(!!orphans.length, folded, '', () => { Collapsed.toggle(HOME_FOLD_KEY); renderSidebar(); });
     row.appendChild(chev);
-
-    const homeBar = document.createElement('span');
-    homeBar.className = 'project-bar';
-    homeBar.style.background = 'transparent'; // 이름 시작 위치를 프로젝트들과 맞추는 빈 자리
-    row.appendChild(homeBar);
 
     const name = document.createElement('span');
     name.className = 'project-name';
@@ -398,18 +400,12 @@ function renderSidebar() {
 
     // 폴딩 토글: 접힘 ❯(희미) / 펼침은 CSS 로 90도 회전(선명).
     // 세션이 없으면 접을 것도 없으므로 아이콘 없이 자리만 맞춘다
-    const chev = document.createElement('span');
-    if (mySessions.length) {
-      chev.className = 'chevron ' + (folded ? 'folded' : 'open');
-      chev.textContent = '❯';
-      chev.title = folded ? tr('펼치기') : tr('접기');
-      chev.onclick = (e) => { e.stopPropagation(); Collapsed.toggle(p.id); renderSidebar(); };
-    } else {
-      chev.className = 'chevron';
-    }
+    // 라이트 테마에서 밝은 프로젝트 색이 배경에 묻히지 않도록 명도를 눌러 쓴다
+    const chev = foldMarker(!!mySessions.length, folded, p.color ? Theme.adjustText(p.color) : '',
+      () => { Collapsed.toggle(p.id); renderSidebar(); });
     row.appendChild(chev);
 
-    // 프로젝트 색은 이름 앞 막대에만 쓴다 — 이름까지 칠하면 상태색(완료=파랑 등)과 헷갈린다
+    // 프로젝트 색은 폴딩 표시에만 쓴다 — 이름까지 칠하면 상태색(완료=파랑 등)과 헷갈린다
     // 워크트리는 브랜치를 다루는 항목이라는 걸 이름 앞에서 바로 알린다
     if (isWorktree) {
       const mark = document.createElement('span');
@@ -418,12 +414,6 @@ function renderSidebar() {
       mark.title = tr('워크트리 — {branch}', { branch: p.branch || '' });
       row.appendChild(mark);
     }
-
-    const bar = document.createElement('span');
-    bar.className = 'project-bar';
-    // 라이트 테마에서 밝은 프로젝트 색이 배경에 묻히지 않도록 명도를 눌러 쓴다
-    if (p.color) bar.style.background = Theme.adjustText(p.color);
-    row.appendChild(bar);
 
     const name = document.createElement('span');
     name.className = 'project-name';

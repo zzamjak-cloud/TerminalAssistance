@@ -1329,6 +1329,9 @@ button:disabled:hover { border-color: var(--border); }
 }
 .chevron.folded { opacity: .35; }                    /* 접힘 ❯ : 희미하게 */
 .chevron.open { opacity: 1; transform: rotate(90deg); } /* 펼침 : 90도 회전 + 선명 */
+/* 프로젝트 목록: 폴딩 표시가 프로젝트 색을 겸한다 — 펼침 = 색 ❯, 접힘·세션 없음 = 같은 자리의 색 막대 */
+.project-row .chevron { color: var(--fg-dim); }
+.project-row .chevron.bar::before { content: ''; width: 3px; height: 13px; border-radius: 2px; background: currentColor; }
 /* 하단 중앙 토스트 — 복구 알림 등 가벼운 공지. 클릭을 막지 않는다 */
 #app-toast {
   position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 8px);
