@@ -465,6 +465,8 @@ Object.assign(App, {
       let bar = pane.querySelector('.pane-preset-bar');
       const sid = i < n ? App.paneSessionId(i) : null; // 단일 화면은 0번 = 활성 세션
       const sess = sid ? App.state.sessions.find((x) => x.id === sid) : null;
+      // 허가 대기 패널은 테두리로 감싼다 — 서명 비교보다 먼저, 렌더를 건너뛰어도 반영되게
+      pane.classList.toggle('s-waiting', !!sess && sess.status === 'waiting');
       if (!sess) {
         if (bar) { bar.remove(); layoutChanged = true; }
         if (pane.classList.contains('with-presets')) { pane.classList.remove('with-presets'); layoutChanged = true; }
@@ -503,11 +505,15 @@ Object.assign(App, {
       const label = document.createElement('span');
       label.className = 'pane-preset-label';
       label.dataset.sid = sid; // 상태 전이 시 태그만 교체하기 위한 좌표
-      if (proj && proj.color) label.style.color = Theme.adjustText(proj.color);
       label.title = [App.sessionLabel(sess), branch && '⎇ ' + branch, sess.cwd].filter(Boolean).join('\n');
       label.title += '\n' + tr('(제목 바를 끌어 패널 위치 변경)');
       label.addEventListener('mousedown', (e) => App.startPaneDrag(i, e));
       label.appendChild(statusTag(sess.status));
+      // 프로젝트 색은 이름 앞 막대에만 — 제목 글자까지 칠하면 상태색과 섞여 읽힌다
+      const projBar = document.createElement('span');
+      projBar.className = 'project-bar';
+      if (proj && proj.color) projBar.style.background = Theme.adjustText(proj.color);
+      label.appendChild(projBar);
       const nameEl = document.createElement('span');
       nameEl.className = 'ppl-name';
       nameEl.textContent = App.sessionLabel(sess);
@@ -527,6 +533,19 @@ Object.assign(App, {
 
       // ── Pull 버튼 (git 저장소일 때만) + 프리셋 드롭다운 (우측 정렬) ──
       bar.appendChild(App.buildSessionSwitchMenu(i, sid));
+      // 허가 대기: 지금 할 행동 하나. 선택지는 도구·버전마다 달라 앱이 키를 대신 보내지 않고 포커스만 옮긴다
+      if (sess.status === 'waiting') {
+        const answer = document.createElement('button');
+        answer.className = 'pane-answer';
+        answer.textContent = tr('터미널에서 답하기');
+        answer.title = tr('이 터미널로 포커스를 옮깁니다 — 허가 선택은 직접 하세요');
+        answer.onclick = (e) => {
+          e.stopPropagation();
+          App.focusPane(i);
+          TerminalView.focusTerminal(sid);
+        };
+        bar.appendChild(answer);
+      }
       const pull = App.buildPullButton(sess.cwd, git);
       if (pull) bar.appendChild(pull);
       bar.appendChild(App.buildPanePresetMenu(globals, projs, sid, sess.projectId));
@@ -714,7 +733,9 @@ Object.assign(App, {
     btn.className = 'pane-pull-btn';
     const pulling = App._gitPulling === cwd;
     const behind = git.behind || 0;
-    btn.textContent = pulling ? 'Pull…' : 'Pull';
+    const behindNow = git.hasUpstream ? (git.behind || 0) : 0;
+    // 숫자만 떠 있는 배지 대신 버튼 안에 "받을 커밋 수"를 동사와 함께 적는다
+    btn.textContent = pulling ? 'Pull…' : behindNow > 0 ? `Pull ↓${behindNow > 99 ? '99+' : behindNow}` : 'Pull';
     const disabled = pulling || !git.hasUpstream || behind === 0;
     btn.disabled = disabled;
     if (behind > 0 && git.hasUpstream) btn.classList.add('has-updates');
@@ -731,13 +752,6 @@ Object.assign(App, {
     }
     btn.onclick = () => App.runGitPull(cwd);
     wrap.appendChild(btn);
-
-    if (behind > 0 && git.hasUpstream) {
-      const badge = document.createElement('span');
-      badge.className = 'pane-pull-badge';
-      badge.textContent = behind > 99 ? '99+' : String(behind);
-      wrap.appendChild(badge);
-    }
     return wrap;
   },
 
@@ -924,6 +938,10 @@ Object.assign(App, {
     document.querySelectorAll(
       `.pane-pick-item[data-sid="${s.id}"] .status-tag, .pane-preset-label[data-sid="${s.id}"] .status-tag, .pane-session-item[data-sid="${s.id}"] .status-tag`
     ).forEach((tag) => tag.replaceWith(statusTag(s.status)));
+    // 허가 대기 진입·이탈은 헤더 행동 버튼과 패널 테두리가 바뀌므로 헤더를 다시 그린다
+    const label = document.querySelector(`.pane-preset-label[data-sid="${s.id}"]`);
+    const pane = label && label.closest('.term-pane');
+    if (pane && pane.classList.contains('s-waiting') !== (s.status === 'waiting')) App.renderPanePresets();
   },
 
   initSplitUI() {

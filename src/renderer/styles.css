@@ -500,6 +500,19 @@ button:disabled:hover { border-color: var(--border); }
    패널 헤더 바가 불투명 배경으로 패널의 inset 그림자를 가리므로 바에도 같은 표시를 그린다. */
 #term-area.split .term-pane.focused,
 #term-area.split .term-pane.focused .pane-preset-bar { box-shadow: inset 0 2px 0 var(--accent-strong); }
+/* 허가 대기 패널 — 주황 테두리(터미널 위에 그려야 하므로 오버레이) + 헤더 옅은 주황 */
+.term-pane.s-waiting::after {
+  content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+  border: 2px solid var(--waiting);
+}
+.term-pane.s-waiting .pane-preset-bar { background: color-mix(in srgb, var(--waiting) 14%, var(--bg-panel)); }
+.pane-answer {
+  flex: none; margin-left: auto;
+  padding: 2px 10px; font-size: 11px; font-weight: 700; border-radius: 12px; white-space: nowrap;
+  background: var(--waiting); border-color: var(--waiting); color: var(--bg);
+}
+.pane-answer:hover { filter: brightness(1.08); }
+.pane-answer + .pane-pull, .pane-answer + .pane-preset-dd { margin-left: 0; }
 .split-divider { display: none; background: var(--border); transition: background .15s; }
 .split-divider:hover, .split-divider.active { background: var(--accent); }
 .split-divider.v { cursor: col-resize; }
@@ -724,21 +737,23 @@ button:disabled:hover { border-color: var(--border); }
   overflow: visible;
   z-index: 3;
 }
-/* 헤더 제목 — 프로젝트 색으로 '상태 · 프로젝트명 — 세션명 ⎇브랜치' 표시 (패널 구분용) */
+/* 헤더 제목 — '상태 · ▌프로젝트명 — 세션명 ⎇브랜치'. 프로젝트 색은 막대에만 쓴다 */
 .pane-preset-label {
-  flex: 0 1 auto; display: flex; align-items: center; gap: 6px;
+  flex: 0 1 auto; display: flex; align-items: center; gap: 6px; color: var(--fg);
   min-width: 0;
   font-size: 11px; font-weight: 700; overflow: hidden;
   cursor: grab; /* 제목 바 드래그 = 패널 위치 변경 */
 }
 .pane-preset-bar.dragging { opacity: .45; }
 .ppl-name {
+  flex: 0 1 auto; min-width: 6em;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 1px 4px; border: 1px solid transparent; border-radius: 4px;
   cursor: pointer;
 }
 .ppl-name:hover, .ppl-name.open { background: var(--bg); border-color: var(--border); }
-.ppl-branch { flex: none; font-weight: 400; opacity: .72; }
+/* 헤더가 좁아지면 브랜치가 먼저 줄고, 세션 이름은 최소 폭을 지킨다 */
+.ppl-branch { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--fg-dim); }
 /* 프로젝트/세션 전환 드롭다운 — 제목 클릭으로 열린다 */
 .pane-session-menu {
   position: absolute; top: calc(100% + 4px); left: 8px; z-index: 13;
@@ -803,25 +818,14 @@ button:disabled:hover { border-color: var(--border); }
 }
 .pane-pull-btn.has-updates:hover { background: #37b85c; border-color: #37b85c; }
 .pane-pull-btn:disabled { opacity: .5; cursor: default; }
-/* 우측 상단 원형 배지 — pull 받아야 할 커밋 수 */
-.pane-pull-badge {
-  position: absolute; top: -5px; right: -5px;
-  min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box;
-  display: flex; align-items: center; justify-content: center;
-  border-radius: 999px;
-  background: #e0453a; color: #fff;
-  font-size: 9px; font-weight: 800; line-height: 1;
-  border: 1px solid var(--bg-panel);
-  pointer-events: none;
-}
-/* 프리셋 드롭다운 — 헤더 우측 정렬, 오렌지 배경으로 눈에 띄게 */
+/* 프리셋 드롭다운 — 헤더 우측 정렬. 늘 있는 도구라 중립색으로 두고, 색은 지금 할 행동(Pull·답하기)에 양보한다 */
 .pane-preset-dd { position: relative; flex: none; margin-left: auto; }
 .pane-preset-toggle {
-  padding: 2px 10px; font-size: 11px; border-radius: 12px; font-weight: 700;
-  background: #e07b1a; border-color: #c96a10; color: #fff;
+  padding: 2px 10px; font-size: 11px; border-radius: 12px; font-weight: 600;
+  background: var(--bg); border-color: var(--border); color: var(--fg);
   white-space: nowrap;
 }
-.pane-preset-toggle:hover, .pane-preset-toggle.open { background: #f08c2b; border-color: #f08c2b; color: #fff; }
+.pane-preset-toggle:hover, .pane-preset-toggle.open { background: var(--bg-hover); border-color: var(--fg-dim); }
 /* 메뉴는 버튼 기준 우측 끝 정렬로 열린다 (헤더 우측 배치와 짝) */
 .pane-preset-menu {
   position: absolute; top: calc(100% + 4px); right: 0; z-index: 12;
