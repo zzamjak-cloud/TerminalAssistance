@@ -323,7 +323,11 @@ fn claude_answer(t: &crate::resume::ResumeTarget) -> Option<(String, Option<Stri
 
 /// 탭 에이전트의 마지막 응답. (판별된 에이전트, (응답 원문, 대화 id)) — 기록을 못 읽으면 응답은 None (블로킹)
 #[cfg(unix)]
-pub(crate) fn last_answer(t: crate::resume::ResumeTarget) -> (Option<String>, Option<(String, Option<String>)>) {
+pub(crate) fn last_answer(
+    t: crate::resume::ResumeTarget,
+    last_prompt: Option<String>,
+    pinned_conv: Option<String>,
+) -> (Option<String>, Option<(String, Option<String>)>) {
     use crate::resume::Agent;
     // 지금 전경의 에이전트가 기준 — 훅 상태 파일은 에이전트가 바뀌거나 끝난 뒤에도 남는다
     let Some((agent, pids)) = crate::resume::probe_agent_pids(&t) else { return (None, None) };
@@ -333,6 +337,11 @@ pub(crate) fn last_answer(t: crate::resume::ResumeTarget) -> (Option<String>, Op
             let text = scan_tail(&p, |ls| last_codex_answer(&as_strs(ls)))?;
             Some((text, crate::codex::codex_meta(&p).map(|(id, _)| id)))
         }),
+        // agy 는 대화 DB 를 열어 두지 않아 API 로 보낸 마지막 프롬프트로 대화를 특정한다
+        Agent::Antigravity => last_prompt.and_then(|p| {
+            let (conv, answer) = crate::agent_history::antigravity_answer(&t.cwd, t.created_at_ms, &p, pinned_conv.as_deref())?;
+            Some((answer?, Some(conv)))
+        }),
         _ => None,
     };
     (Some(agent.key().to_string()), answer)
@@ -340,7 +349,11 @@ pub(crate) fn last_answer(t: crate::resume::ResumeTarget) -> (Option<String>, Op
 
 /// Windows 는 전경 프로세스를 알 수 없어 훅 기록(Claude)만 쓴다
 #[cfg(not(unix))]
-pub(crate) fn last_answer(t: crate::resume::ResumeTarget) -> (Option<String>, Option<(String, Option<String>)>) {
+pub(crate) fn last_answer(
+    t: crate::resume::ResumeTarget,
+    _last_prompt: Option<String>,
+    _pinned_conv: Option<String>,
+) -> (Option<String>, Option<(String, Option<String>)>) {
     let agent = crate::hooks::agent_session_of(&t.id).map(|(a, _)| a);
     (agent, claude_answer(&t))
 }

@@ -50,6 +50,8 @@ struct Inner {
     track: HashMap<String, DoneTrack>,
     pending: HashMap<String, HashSet<String>>, // 세션 → 아직 전달·취소 안 된 ticket
     ticket_session: HashMap<String, String>,
+    last_prompt: HashMap<String, String>, // 세션 → API 로 마지막에 보낸 프롬프트 (agy 대화를 글로 특정)
+    agy_conv: HashMap<String, String>,    // 세션 → 특정해 둔 agy 대화 id
 }
 
 /// wait for=done 판정 재료. 상태 이벤트·프롬프트 접수·전달을 차례로 먹인다
@@ -374,6 +376,8 @@ fn forget_inner(id: &str) -> bool {
     st.status.remove(id);
     st.depth.remove(id);
     st.track.remove(id);
+    st.last_prompt.remove(id);
+    st.agy_conv.remove(id);
     if let Some(tickets) = st.pending.remove(id) {
         for t in tickets {
             st.ticket_session.remove(&t);
@@ -692,6 +696,7 @@ async fn send_prompt(Path(id): Path<String>, headers: HeaderMap, body: Bytes) ->
         st.pending.entry(id.clone()).or_default().insert(ticket.clone());
         st.ticket_session.insert(ticket.clone(), id.clone());
         st.track.entry(id.clone()).or_default().on_accept();
+        st.last_prompt.insert(id.clone(), text.clone());
     }
     let mut guard = TicketGuard { session: id.clone(), ticket: ticket.clone(), armed: true };
     let v = ask_ui("prompt", &guard.session, json!({ "text": text, "ticket": ticket }), UI_TIMEOUT).await?;
@@ -750,14 +755,23 @@ async fn read_result(Path(id): Path<String>, headers: HeaderMap) -> ApiResult {
     check_target(&caller, &id)?;
     let app = app()?.clone();
     let tid = id.clone();
+    let (prompt, pinned) = {
+        let st = plock(inner());
+        (st.last_prompt.get(&id).cloned(), st.agy_conv.get(&id).cloned())
+    };
     let (agent, answer) = tauri::async_runtime::spawn_blocking(move || {
-        app.state::<PtyManager>().target(&tid).map(crate::context::last_answer)
+        app.state::<PtyManager>().target(&tid).map(|t| crate::context::last_answer(t, prompt, pinned))
     })
     .await
     .ok()
     .flatten()
     .unwrap_or((None, None));
     if let Some((text, conv)) = answer {
+        if agent.as_deref() == Some("antigravity") {
+            if let Some(c) = &conv {
+                plock(inner()).agy_conv.insert(id.clone(), c.clone());
+            }
+        }
         return Ok(Json(json!({
             "agent": agent,
             "source": "transcript",
