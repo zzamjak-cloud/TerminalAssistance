@@ -6,6 +6,17 @@
 pub enum Agent {
     Claude,
     Codex,
+    Gemini,
+    Opencode,
+    Antigravity,
+    Cursor,
+    Copilot,
+}
+
+#[cfg(test)]
+impl Agent {
+    pub const ALL: [Agent; 7] =
+        [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Opencode, Agent::Antigravity, Agent::Cursor, Agent::Copilot];
 }
 
 /// 업데이트 재시작 뒤 이어하기 명령의 모양과, 원래 실행 줄에서 살려 둘 플래그
@@ -28,6 +39,9 @@ pub struct AgentSpec {
     pub package_markers: &'static [&'static str],
     /// 실행 줄로는 인정하지 않는 이름 (프로세스 제목일 뿐 사용자가 치는 명령이 아님)
     pub title_only: &'static [&'static str],
+    /// 같은 실행 파일이지만 대화 세션이 아닌 하위 명령 (프로그램 바로 다음 토큰) — 작업 중으로 보지 않는다
+    pub side_commands: &'static [&'static str],
+    /// None 이면 업데이트 뒤 이어하기를 하지 않는다 (대화 기록 위치를 믿을 수 없는 도구)
     pub resume: Option<ResumeSpec>,
 }
 
@@ -39,6 +53,7 @@ pub const AGENTS: &[AgentSpec] = &[
         process_names: &["claude", "Claude"],
         package_markers: &["@anthropic-ai/claude-code"],
         title_only: &["Claude"],
+        side_commands: &[],
         resume: Some(ResumeSpec {
             template: "claude{flags} --resume {id}",
             bool_flags: &["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"],
@@ -51,11 +66,63 @@ pub const AGENTS: &[AgentSpec] = &[
         process_names: &["codex"],
         package_markers: &["@openai/codex"],
         title_only: &[],
+        side_commands: &[],
         resume: Some(ResumeSpec {
             template: "codex{flags} resume {id}",
             bool_flags: &["--yolo", "--dangerously-bypass-approvals-and-sandbox", "--full-auto"],
             value_flags: &["-m", "--model", "-a", "--ask-for-approval", "-s", "--sandbox"],
         }),
+    },
+    // 아래 도구들은 실행 판별(작업 중 확인)만 한다. 이어하기는 대화 기록 읽기를 확인한 뒤 하나씩 켠다.
+    // Gemini CLI: npm/brew 모두 node 스크립트이며 자식 node 로 다시 뜬다 — args 의 패키지 경로로 알아본다
+    AgentSpec {
+        agent: Agent::Gemini,
+        command: "gemini",
+        process_names: &["gemini"],
+        package_markers: &["@google/gemini-cli"],
+        title_only: &[],
+        side_commands: &["mcp", "extensions"],
+        resume: None,
+    },
+    // opencode: node 런처(opencode-ai) → 플랫폼 실행 파일 opencode
+    AgentSpec {
+        agent: Agent::Opencode,
+        command: "opencode",
+        process_names: &["opencode"],
+        package_markers: &["/opencode-ai/"],
+        title_only: &[],
+        side_commands: &["serve", "web", "acp", "mcp", "auth", "models", "session", "export", "import", "upgrade", "stats", "debug"],
+        resume: None,
+    },
+    // Antigravity CLI: 단일 실행 파일 agy. acp·remote-control 은 대화가 아닌 상주 서버다
+    AgentSpec {
+        agent: Agent::Antigravity,
+        command: "agy",
+        process_names: &["agy"],
+        package_markers: &[],
+        title_only: &[],
+        side_commands: &["acp", "remote-control", "mic-serve", "mcp", "models", "agent", "agents", "changelog", "help", "install"],
+        resume: None,
+    },
+    // Cursor CLI: `agent` 별칭은 너무 흔한 이름이라 넣지 않는다 (오판하면 종료·업데이트가 막힌다)
+    AgentSpec {
+        agent: Agent::Cursor,
+        command: "cursor-agent",
+        process_names: &["cursor-agent"],
+        package_markers: &[],
+        title_only: &[],
+        side_commands: &["ls", "status", "login", "logout", "mcp", "update"],
+        resume: None,
+    },
+    // GitHub Copilot CLI: npm @github/copilot (node) 또는 단일 실행 파일
+    AgentSpec {
+        agent: Agent::Copilot,
+        command: "copilot",
+        process_names: &["copilot"],
+        package_markers: &["@github/copilot"],
+        title_only: &[],
+        side_commands: &[],
+        resume: None,
     },
 ];
 
@@ -87,13 +154,18 @@ pub fn by_command(first: &str) -> Option<Agent> {
         .map(|s| s.agent)
 }
 
+/// 프로그램 다음 토큰(`next`)이 대화가 아닌 하위 명령인가
+pub fn is_side_command(agent: Agent, next: Option<&str>) -> bool {
+    next.is_some_and(|n| spec(agent).side_commands.contains(&n))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_agent_has_exactly_one_row() {
-        for a in [Agent::Claude, Agent::Codex] {
+        for a in Agent::ALL {
             assert_eq!(AGENTS.iter().filter(|s| s.agent == a).count(), 1, "{a:?}");
         }
     }
@@ -115,5 +187,9 @@ mod tests {
         assert_eq!(by_command("codex"), Some(Agent::Codex));
         assert_eq!(by_package("node /x/node_modules/@openai/codex/bin/codex.js"), Some(Agent::Codex));
         assert_eq!(by_process_name("claude-foo"), None);
+        assert_eq!(by_command("agent"), None, "Cursor 의 흔한 별칭은 인정하지 않는다");
+        assert!(is_side_command(Agent::Antigravity, Some("acp")));
+        assert!(!is_side_command(Agent::Antigravity, Some("--resume")));
+        assert!(!is_side_command(Agent::Claude, None));
     }
 }

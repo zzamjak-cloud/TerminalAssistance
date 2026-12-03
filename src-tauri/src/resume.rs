@@ -86,23 +86,26 @@ const INTERPRETERS: &[&str] = &["node", "bun", "deno", "sh", "bash", "zsh", "das
 /// 프로세스 하나가 어떤 에이전트인지. 데스크톱 앱 번들 안의 동명 바이너리
 /// (`/Applications/ChatGPT.app/.../codex`, Claude 데스크톱 앱)는 터미널 에이전트가 아니다.
 pub fn classify_process(comm: &str, args: &str) -> Option<Agent> {
-    let mut toks = args.split_whitespace();
-    let first = toks.next().unwrap_or("");
+    let toks: Vec<&str> = args.split_whitespace().collect();
+    let first = toks.first().copied().unwrap_or("");
     if comm.contains(".app/Contents") || first.contains(".app/Contents") {
         return None;
     }
-    if let Some(a) = agents::by_package(args) {
-        return Some(a);
-    }
-    if let Some(a) = agent_by_name(basename(comm)).or_else(|| agent_by_name(basename(first))) {
-        return Some(a);
-    }
-    if INTERPRETERS.contains(&basename(first)) {
-        if let Some(second) = toks.next() {
-            return agent_by_name(basename(second));
-        }
-    }
-    None
+    // (종류, 프로그램 토큰 위치) — 그 다음 토큰이 대화가 아닌 하위 명령(`agy acp` 등)이면 제외한다
+    let found = if let Some(a) = agents::by_package(args) {
+        let spec = agents::spec(a);
+        let at = toks.iter().position(|t| spec.package_markers.iter().any(|m| t.contains(m)));
+        Some((a, at))
+    } else if let Some(a) = agent_by_name(basename(comm)).or_else(|| agent_by_name(basename(first))) {
+        Some((a, Some(0)))
+    } else if INTERPRETERS.contains(&basename(first)) {
+        toks.get(1).and_then(|second| agent_by_name(basename(second))).map(|a| (a, Some(1)))
+    } else {
+        None
+    };
+    let (agent, at) = found?;
+    let next = at.and_then(|i| toks.get(i + 1)).copied();
+    (!agents::is_side_command(agent, next)).then_some(agent)
 }
 
 /// 전경 프로세스 그룹에서 에이전트를 찾는다 → (종류, 그 프로세스 pid).
@@ -313,8 +316,9 @@ pub fn assign_sessions(
 
 /// 프론트가 알리는 줄이 에이전트 실행 명령인가 (`claude ...` / `codex ...`)
 pub fn is_agent_command_line(line: &str) -> bool {
-    let first = line.split_whitespace().next().unwrap_or("");
-    agents::by_command(first).is_some()
+    let mut toks = line.split_whitespace();
+    let first = toks.next().unwrap_or("");
+    agents::by_command(first).is_some_and(|a| !agents::is_side_command(a, toks.next()))
 }
 
 // ── 시스템 조회 (unix) ──
@@ -493,6 +497,7 @@ pub async fn collect_resume_entries(targets: Vec<ResumeTarget>) -> Vec<ResumeEnt
         let ids = match d.agent {
             Agent::Claude => crate::claude::list_claude_sessions(key.1.clone()).await.into_iter().map(|s| s.id).collect(),
             Agent::Codex => crate::codex::list_codex_sessions(key.1.clone()).await.into_iter().map(|s| s.id).collect(),
+            _ => Vec::new(), // 이어하기 미지원 도구
         };
         history.insert(key, ids);
     }
@@ -553,6 +558,26 @@ mod tests {
             Some(Agent::Claude)
         );
         assert_eq!(classify_process("/bin/sh", "/bin/sh /tmp/x/bin/claude"), Some(Agent::Claude));
+        // 새 도구들 — 설치된 agy·opencode 는 실행 파일 이름, 나머지는 문서상의 패키지 경로 (실측 전)
+        assert_eq!(classify_process("/Users/u/.local/bin/agy", "/Users/u/.local/bin/agy --resume x"), Some(Agent::Antigravity));
+        assert_eq!(classify_process("agy", "agy acp"), None, "상주 서버");
+        assert_eq!(classify_process("agy", "agy remote-control"), None);
+        assert_eq!(
+            classify_process("/opt/homebrew/opt/node/bin/node", "node /opt/homebrew/lib/node_modules/opencode-ai/bin/opencode"),
+            Some(Agent::Opencode)
+        );
+        assert_eq!(
+            classify_process("/x/opencode-darwin-arm64/bin/opencode", "/x/opencode-darwin-arm64/bin/opencode -s ses_1"),
+            Some(Agent::Opencode)
+        );
+        assert_eq!(classify_process("opencode", "opencode serve --port 4096"), None);
+        assert_eq!(
+            classify_process("node", "node --max-old-space-size=8192 /usr/local/lib/node_modules/@google/gemini-cli/dist/index.js -m pro"),
+            Some(Agent::Gemini)
+        );
+        assert_eq!(classify_process("node", "node /usr/local/lib/node_modules/@github/copilot/index.js"), Some(Agent::Copilot));
+        assert_eq!(classify_process("cursor-agent", "cursor-agent --resume abc"), Some(Agent::Cursor));
+        assert_eq!(classify_process("agent", "agent"), None);
         // 데스크톱 앱 번들 안의 동명 바이너리는 제외
         assert_eq!(
             classify_process(
@@ -686,6 +711,9 @@ mod tests {
         assert!(is_agent_command_line("codex"));
         assert!(!is_agent_command_line("claude-foo"));
         assert!(!is_agent_command_line("echo claude"));
+        assert!(is_agent_command_line("agy --dangerously-skip-permissions"));
+        assert!(!is_agent_command_line("agy acp"));
+        assert!(is_agent_command_line("gemini"));
         assert!(!is_agent_command_line(""));
     }
 

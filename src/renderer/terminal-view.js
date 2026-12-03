@@ -248,7 +248,8 @@ const TerminalView = {
   // 셸에서 낸 줄을 백엔드에 알린다 — 에이전트 실행 줄이면 기억(업데이트 재시작 후 같은 플래그로 이어 실행),
   // 그 밖의 줄이면 지운다. Enter 를 PTY 로 보내기 전에 불러야 한다: 백엔드는 셸이 전경일 때만 받는데,
   // 늦으면 에이전트가 이미 전경이다.
-  AGENT_LINE_RE: /^\s*(claude|codex)(\s|$)/,
+  // 백엔드 에이전트 목록(src-tauri/src/agents.rs)의 실행 명령과 맞춘다 — 최종 판정은 백엔드가 한다
+  AGENT_LINE_RE: /^\s*(claude|codex|gemini|opencode|agy|cursor-agent|copilot)(\s|$)/,
   noteSubmittedLine(id, line) {
     const text = String(line || '');
     const agentLine = this.AGENT_LINE_RE.test(text) ? text.trim() : '';
