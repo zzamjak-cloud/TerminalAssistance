@@ -86,6 +86,25 @@ function formatSinceChange(nowMs, atMs) {
   return tr('{n}일 전', { n: Math.round(sec / 86400) });
 }
 
+// 대시보드 카드 아랫줄 — 상태 이름 대신 '얼마나 됐는지'. 상태 이름은 시각을 모를 때만 쓴다.
+// runStartedAt·changedAt 은 ms (없으면 undefined — 앱 시작 직후에는 관측된 전이가 없다)
+function dashboardTileStatusText(status, nowMs, runStartedAt, changedAt) {
+  const label = DASH_STATUS_TEXT[status] || status;
+  if (status === 'running') {
+    return runStartedAt ? tr('{t} 진행중', { t: formatRunElapsed(nowMs - runStartedAt) }) : label;
+  }
+  if (!changedAt) return label;
+  if (status === 'waiting') {
+    const min = Math.floor(Math.max(0, nowMs - changedAt) / 60000);
+    if (min < 1) return tr('방금 허가 요청');
+    if (min < 60) return tr('{n}분째 대기', { n: min });
+    return tr('{n}시간째 대기', { n: Math.floor(min / 60) });
+  }
+  const since = formatSinceChange(nowMs, changedAt);
+  if (status === 'done') return tr('{since} 완료', { since });
+  return label + ' · ' + since;
+}
+
 // 세션 집합·소속·프로젝트 표기가 바뀌었는지 판별하는 서명.
 // 이 값이 그대로면 골격을 다시 만들지 않고 값만 갱신한다.
 function dashboardSignature(sessions, projects) {

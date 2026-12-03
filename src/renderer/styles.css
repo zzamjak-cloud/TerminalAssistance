@@ -606,6 +606,13 @@ button:disabled:hover { border-color: var(--border); }
 .dash-empty { color: var(--fg-dim); font-size: 12px; padding: 8px; }
 /* ── 프로젝트 그룹 ── 세션 카드는 항상 소속 프로젝트 아래에 모인다 */
 .dash-group { display: flex; flex-direction: column; gap: 7px; }
+.dash-group[hidden] { display: none; }
+/* 상태 정렬의 구역 머리 — 띠 색이 곧 구역의 상태 */
+.dash-status-group.st-waiting .dash-group-swatch { background: var(--waiting); }
+.dash-status-group.st-waiting .dash-group-name { color: var(--waiting); }
+.dash-status-group.st-done .dash-group-swatch { background: var(--done); }
+.dash-status-group.st-running .dash-group-swatch { background: var(--running); }
+.dash-status-group.st-exited .dash-group-swatch { background: var(--exited); }
 .dash-group-head {
   display: flex; align-items: center; gap: 7px;
   padding: 0 2px 5px;
@@ -630,7 +637,7 @@ button:disabled:hover { border-color: var(--border); }
   display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 8px;
 }
-/* ── 세션 카드 ── 상태가 곧 색이다: 테두리와 헤더 배경이 상태색을 그대로 쓴다 */
+/* ── 세션 카드 ── 강조는 허가 대기 하나에만. 완료는 테두리만, 진행 중·대기는 점 색만 */
 .dash-tile {
   display: flex; flex-direction: column;
   border: 1px solid var(--border); border-radius: 8px;
@@ -640,15 +647,16 @@ button:disabled:hover { border-color: var(--border); }
 .dash-head {
   display: flex; align-items: center; gap: 6px;
   padding: 6px 9px;
-  background: var(--fg-tint);
   border-bottom: 1px solid var(--border);
 }
 .dash-name {
-  flex: 1; min-width: 0; font-weight: 600; font-size: 12px;
+  flex: 1 1 auto; min-width: 5em; font-weight: 600; font-size: 12px; color: var(--fg);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.dash-time { flex: 0 0 auto; font-size: 11px; font-variant-numeric: tabular-nums; color: inherit; opacity: .85; }
-.dash-meta { display: flex; align-items: center; gap: 6px; padding: 6px 9px; }
+/* 카드 안 프로젝트 표시 — 상태 구역에서만 (프로젝트 묶음에서는 그룹 머리와 중복) */
+.dash-proj { display: none; flex: 0 3 auto; min-width: 0; text-overflow: ellipsis; align-items: center; gap: 5px; font-size: 11px; color: var(--fg-dim); white-space: nowrap; overflow: hidden; }
+#dashboard-grid.by-status .dash-proj { display: inline-flex; }
+.dash-meta { padding: 6px 9px; font-size: 11px; color: var(--fg-dim); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dash-since { flex: 1; text-align: right; font-size: 10.5px; color: var(--fg-dim); }
 /* 상태 점 — 사이드바 상태 태그와 같은 색 변수를 쓴다 (테마 보정도 함께 따라온다) */
 .dash-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--fg-dim); }
@@ -656,15 +664,12 @@ button:disabled:hover { border-color: var(--border); }
 .dash-tile.s-waiting .dash-dot { background: var(--waiting); animation: pulse 1.2s ease-in-out infinite; }
 .dash-tile.s-done .dash-dot { background: var(--done); }
 .dash-tile.s-exited .dash-dot { background: var(--exited); }
-/* 상태별 색 — 테두리(아웃라인)와 헤더 배경·글자색을 한 벌로 바꾼다 */
-.dash-tile.s-running { border-color: var(--running); }
-.dash-tile.s-running .dash-head { background: var(--running-tint-hi); color: var(--running); border-bottom-color: var(--running-tint-hi); }
 .dash-tile.s-waiting { border-color: var(--waiting); }
-.dash-tile.s-waiting .dash-head { background: var(--waiting-tint-hi); color: var(--waiting); border-bottom-color: var(--waiting-tint-hi); }
+.dash-tile.s-waiting .dash-head { background: var(--waiting-tint-hi); border-bottom-color: var(--waiting-tint-hi); }
+.dash-tile.s-waiting .dash-meta { color: var(--waiting); font-weight: 700; }
 .dash-tile.s-done { border-color: var(--done); }
-.dash-tile.s-done .dash-head { background: var(--done-tint-hi); color: var(--done); border-bottom-color: var(--done-tint-hi); }
-.dash-tile.s-exited { border-color: var(--exited); }
-.dash-tile.s-exited .dash-head { background: var(--exited-tint-hi); color: var(--exited); border-bottom-color: var(--exited-tint-hi); }
+.dash-tile.s-running .dash-meta { color: var(--running); }
+.dash-tile.s-idle .dash-name, .dash-tile.s-exited .dash-name { color: var(--fg-dim); }
 /* 대기중은 색을 쓰지 않는다 — 아무 일도 없다는 뜻이므로 눈에 띌 이유가 없다 */
 .dash-tile:hover { box-shadow: 0 0 0 1px var(--accent-strong); }
 .dash-tile.active { box-shadow: inset 0 0 0 2px var(--accent-strong); }

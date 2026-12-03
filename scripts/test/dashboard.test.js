@@ -14,12 +14,12 @@ vm.runInContext(
   fs.readFileSync(path.join(DIR, 'dashboard-core.js'), 'utf8') + '\n'
   + fs.readFileSync(path.join(DIR, 'dashboard.js'), 'utf8')
   + ';globalThis.__d = { sortSessionsForDashboard, sortGroupsForDashboard, dashboardStatusRank,'
-  + ' formatRunElapsed, formatSinceChange, dashboardSignature };',
+  + ' formatRunElapsed, formatSinceChange, dashboardSignature, dashboardTileStatusText };',
   sandbox
 );
 const {
   sortSessionsForDashboard, sortGroupsForDashboard, dashboardStatusRank,
-  formatRunElapsed, formatSinceChange, dashboardSignature
+  formatRunElapsed, formatSinceChange, dashboardSignature, dashboardTileStatusText
 } = sandbox.__d;
 const App = sandbox.App;
 
@@ -188,4 +188,16 @@ exports.run = function (t) {
   t.check('1일 미만은 시간 단위', since(3600) === '1시간 전' && since(7200) === '2시간 전');
   t.check('그 이상은 일 단위', since(86400) === '1일 전' && since(86400 * 3) === '3일 전');
   t.check('미래 시각도 안전하게 방금으로', formatSinceChange(now, now + 5000) === '방금');
+
+  // ── 카드 아랫줄: 상태 이름 대신 경과 ──
+  const card = (st, runAgo, changeAgo) => dashboardTileStatusText(st, now,
+    runAgo === undefined ? undefined : now - runAgo * 1000,
+    changeAgo === undefined ? undefined : now - changeAgo * 1000);
+  t.check('허가 대기는 기다린 시간', card('waiting', undefined, 240) === '4분째 대기');
+  t.check('허가 대기 1분 미만', card('waiting', undefined, 20) === '방금 허가 요청');
+  t.check('허가 대기 1시간 이상', card('waiting', undefined, 7300) === '2시간째 대기');
+  t.check('진행 중은 진행 시간', card('running', 74) === '1:14 진행중');
+  t.check('완료는 언제 끝났는지', card('done', undefined, 600) === '10분 전 완료');
+  t.check('대기중은 상태 · 마지막 활동', card('idle', undefined, 600) === '대기중 · 10분 전');
+  t.check('시각을 모르면 상태 이름만', card('waiting') === '허가 대기' && card('running') === '진행중');
 };

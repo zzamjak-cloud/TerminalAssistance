@@ -16,7 +16,7 @@ const DASH_ORPHAN_SCAN_MS = 10_000; // 백그라운드 프로세스 재조회 (p
 Object.assign(App, {
   _dashOpen: false,
   _dashTimer: null,
-  _dashTiles: new Map(),  // sessionId → { root, nameEl, timeEl, tagEl, sinceEl, status }
+  _dashTiles: new Map(),  // sessionId → { root, nameEl, metaEl, status }
   _dashGroups: new Map(), // groupKey → { root, countEl, chipsEl, sessions }
   _dashSig: null,
   _dashKeyHandler: null,
@@ -46,9 +46,12 @@ Object.assign(App, {
   },
 
   setDashboardSort(mode) {
+    const wasStatus = App._dashSort === 'status';
     App._dashSort = mode;
     localStorage.setItem('ta-dash-sort', mode);
-    App.refreshDashboard();
+    // 상태 정렬은 묶는 단위(상태 구역)가 달라 골격부터 다시 만든다
+    if (wasStatus !== (mode === 'status')) App.renderDashboard();
+    else App.refreshDashboard();
   },
 
   toggleDashboard() {
@@ -153,6 +156,15 @@ Object.assign(App, {
       return;
     }
 
+    const byStatus = App._dashSort === 'status';
+    grid.classList.toggle('by-status', byStatus);
+    if (byStatus) {
+      App.renderDashboardStatusSections(grid, sessions);
+      App.renderDashboardOrphans();
+      App.refreshDashboard();
+      return;
+    }
+
     for (const g of App.groupSessionsForDashboard()) {
       const box = document.createElement('section');
       box.className = 'dash-group';
@@ -190,6 +202,48 @@ Object.assign(App, {
     }
     App.renderDashboardOrphans();
     App.refreshDashboard();
+  },
+
+  // 상태 정렬: 세션을 상태 구역(허가 대기 → 완료 → 진행 중 → 대기 → 종료됨)으로 나눈다.
+  // 구역은 늘 만들어 두고 비면 숨긴다 — 상태가 바뀐 카드는 재생성 없이 구역 사이로 옮겨진다.
+  renderDashboardStatusSections(grid, sessions) {
+    DASH_CHIP_ORDER.forEach((st, i) => {
+      const box = document.createElement('section');
+      box.className = 'dash-group dash-status-group st-' + st;
+      box.style.order = String(i);
+      const head = document.createElement('div');
+      head.className = 'dash-group-head';
+      const swatch = document.createElement('span');
+      swatch.className = 'dash-group-swatch';
+      const title = document.createElement('span');
+      title.className = 'dash-group-name';
+      title.textContent = st === 'waiting' ? tr('허가 대기 — 지금 답해야 할 세션') : (DASH_STATUS_TEXT[st] || st);
+      const spacer = document.createElement('span');
+      spacer.className = 'dash-group-chips';
+      const count = document.createElement('span');
+      count.className = 'dash-group-count';
+      head.append(swatch, title, spacer, count);
+      const tiles = document.createElement('div');
+      tiles.className = 'dash-group-tiles';
+      box.append(head, tiles);
+      grid.appendChild(box);
+      App._dashGroups.set('st:' + st, { root: box, countEl: count, chipsEl: spacer, tilesEl: tiles, status: st });
+    });
+    for (const s of sessions) App.buildDashboardTile(s); // 구역 배치는 refreshDashboard 가 한다
+  },
+
+  // 카드의 상태·시간 표시 갱신 — 프로젝트 묶음과 상태 구역이 함께 쓴다
+  updateDashboardTile(tile, s, now) {
+    if (tile.status !== s.status) {
+      tile.status = s.status;
+      tile.root.classList.remove('s-idle', 's-running', 's-waiting', 's-done', 's-exited');
+      tile.root.classList.add('s-' + s.status);
+    }
+    if (tile.root.classList.contains('active') !== (s.id === App.state.activeId)) {
+      tile.root.classList.toggle('active', s.id === App.state.activeId);
+    }
+    const text = dashboardTileStatusText(s.status, now, App._runStartedAt.get(s.id), App._lastChangeAt.get(s.id));
+    if (tile.metaEl.textContent !== text) tile.metaEl.textContent = text;
   },
 
   // ── 백그라운드 프로세스 섹션 — 사이드바 '백그라운드' 와 같은 목록(App._orphans)을 카드로 보여 준다.
@@ -346,19 +400,22 @@ Object.assign(App, {
     dot.className = 'dash-dot';
     const name = document.createElement('span');
     name.className = 'dash-name';
-    // 프로젝트명은 그룹 머리에 이미 있다 — 카드에는 세션 이름만 둔다
     name.textContent = s.title;
-    const time = document.createElement('span');
-    time.className = 'dash-time';
-    head.append(dot, name, time);
+    // 프로젝트 묶음에서는 그룹 머리에 이미 있어 숨기고, 상태 구역에서만 보인다 (CSS)
+    const proj = App.state.projects.find((p) => p.id === s.projectId);
+    const projEl = document.createElement('span');
+    projEl.className = 'dash-proj';
+    const projBar = document.createElement('span');
+    projBar.className = 'project-bar';
+    if (proj && proj.color) projBar.style.background = Theme.adjustText(proj.color);
+    const projName = document.createElement('span');
+    projName.textContent = proj ? proj.name : tr('홈 터미널');
+    projEl.append(projBar, projName);
+    head.append(dot, name, projEl);
 
+    // 상태 태그 대신 '얼마나 됐는지'를 쓴다 — 상태는 점과 카드 색이 이미 말한다
     const meta = document.createElement('div');
     meta.className = 'dash-meta';
-    const tag = document.createElement('span');
-    tag.className = 'status-tag';
-    const since = document.createElement('span');
-    since.className = 'dash-since';
-    meta.append(tag, since);
 
     tile.append(head, meta);
     // 클릭 = 그 세션으로 전환 (대시보드는 읽기 전용이므로 전환 후 닫는다)
@@ -371,7 +428,7 @@ Object.assign(App, {
       ev.preventDefault();
       App.showDashboardTileMenu(ev, s.id);
     };
-    App._dashTiles.set(s.id, { root: tile, nameEl: name, timeEl: time, tagEl: tag, sinceEl: since, status: null });
+    App._dashTiles.set(s.id, { root: tile, nameEl: name, metaEl: meta, status: null });
     return tile;
   },
 
@@ -491,6 +548,12 @@ Object.assign(App, {
     const now = Date.now();
     const projectIndex = new Map(App.state.projects.map((p, i) => [p.id, i]));
     const ctx = { projectIndex, lastChangeAt: App._lastChangeAt };
+
+    if (grid.classList.contains('by-status')) {
+      App.refreshDashboardStatusSections(now, ctx);
+      return;
+    }
+
     // 선택한 기준으로 표시 순서를 계산한다 — 인덱스를 CSS order 로 주므로 DOM 은 그대로다
     const groups = App.groupSessionsForDashboard();
     const groupOrder = new Map(sortGroupsForDashboard(groups, App._dashSort, ctx).map((g, i) => [g.key, i]));
@@ -501,18 +564,16 @@ Object.assign(App, {
       const order = String(groupOrder.get(g.key) || 0);
       if (box.root.style.order !== order) box.root.style.order = order;
 
-      // 그룹 요약 — 상태별 개수 칩. 이 프로젝트를 열어 볼지가 여기서 갈린다.
-      const counts = {};
-      for (const s of g.sessions) counts[s.status] = (counts[s.status] || 0) + 1;
-      const chipSig = DASH_CHIP_ORDER.map((st) => counts[st] || 0).join(',');
+      // 그룹 요약 — 개입이 필요한 허가 대기 수만 칩으로. 나머지는 카드 색과 오른쪽 개수로 충분하다
+      const waiting = g.sessions.filter((s) => s.status === 'waiting').length;
+      const chipSig = String(waiting);
       if (box.chipsEl.dataset.sig !== chipSig) {
         box.chipsEl.dataset.sig = chipSig;
         box.chipsEl.textContent = '';
-        for (const st of DASH_CHIP_ORDER) {
-          if (!counts[st]) continue;
+        if (waiting) {
           const chip = document.createElement('span');
-          chip.className = 'status-tag ' + st;
-          chip.textContent = (DASH_STATUS_TEXT[st] || st) + ' ' + counts[st];
+          chip.className = 'status-tag waiting';
+          chip.textContent = DASH_STATUS_TEXT.waiting + ' ' + waiting;
           box.chipsEl.appendChild(chip);
         }
       }
@@ -526,33 +587,34 @@ Object.assign(App, {
       for (const s of g.sessions) {
         const tile = App._dashTiles.get(s.id);
         if (!tile) continue;
-
-        // 상태 — 카드 테두리·헤더 배경색이 여기서 갈린다 (한눈에 읽히는 게 목적)
-        if (tile.status !== s.status) {
-          tile.status = s.status;
-          tile.root.classList.remove('s-idle', 's-running', 's-waiting', 's-done', 's-exited');
-          tile.root.classList.add('s-' + s.status);
-          tile.tagEl.className = 'status-tag ' + s.status;
-          tile.tagEl.textContent = DASH_STATUS_TEXT[s.status] || s.status;
-        }
+        App.updateDashboardTile(tile, s, now);
         const tOrder = String(tileOrder.get(s.id) || 0);
         if (tile.root.style.order !== tOrder) tile.root.style.order = tOrder;
-        if (tile.root.classList.contains('active') !== (s.id === App.state.activeId)) {
-          tile.root.classList.toggle('active', s.id === App.state.activeId);
-        }
-
-        // 진행 시간 (진행 중일 때만)
-        const startedAt = App._runStartedAt.get(s.id);
-        const timeText = s.status === 'running' && startedAt
-          ? formatRunElapsed(now - startedAt)
-          : '';
-        if (tile.timeEl.textContent !== timeText) tile.timeEl.textContent = timeText;
-
-        // 마지막 활동 — 상태가 실제로 바뀐 시점. 관측된 전이가 없으면(앱 시작 직후) 비워 둔다.
-        const changedAt = App._lastChangeAt.get(s.id);
-        const sinceText = changedAt ? formatSinceChange(now, changedAt) : '';
-        if (tile.sinceEl.textContent !== sinceText) tile.sinceEl.textContent = sinceText;
       }
+    }
+  },
+
+  // 상태 구역 갱신 — 카드를 자기 상태의 구역으로 옮기고(이동만, 재생성 없음) 빈 구역은 숨긴다.
+  // 허가 대기는 오래 기다린 순, 나머지는 최근에 바뀐 순.
+  refreshDashboardStatusSections(now, ctx) {
+    const byStatus = new Map(DASH_CHIP_ORDER.map((st) => [st, []]));
+    for (const s of App.state.sessions) (byStatus.get(s.status) || byStatus.get('idle')).push(s);
+    for (const [st, list] of byStatus) {
+      const box = App._dashGroups.get('st:' + st);
+      if (!box) continue;
+      if (box.root.hidden !== !list.length) box.root.hidden = !list.length;
+      const countText = tr('{n}개', { n: list.length });
+      if (box.countEl.textContent !== countText) box.countEl.textContent = countText;
+      const ordered = sortSessionsForDashboard(list, 'activity', ctx);
+      if (st === 'waiting') ordered.reverse();
+      ordered.forEach((s, i) => {
+        const tile = App._dashTiles.get(s.id);
+        if (!tile) return;
+        if (tile.root.parentNode !== box.tilesEl) box.tilesEl.appendChild(tile.root);
+        App.updateDashboardTile(tile, s, now);
+        const tOrder = String(i);
+        if (tile.root.style.order !== tOrder) tile.root.style.order = tOrder;
+      });
     }
   }
 });

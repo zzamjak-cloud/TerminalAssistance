@@ -151,6 +151,15 @@ const base2x2 = { mode: '2x2', panes: ['s1', 's4', 's2', 's3'], settings: { font
 
 scenes.dashboard = async (b, base) => {
   const { ctx, page, errors } = await openPage(b, base, { ...base2x2 });
+  // 데모는 상태 전이를 관측하지 못해 카드의 경과 시간이 비므로, 그럴듯한 시각을 심어 둔다
+  await page.evaluate(() => {
+    const ago = [130, 1080, 260, 45, 760, 2400, 95, 1500];
+    App.state.sessions.forEach((s, i) => {
+      const t = Date.now() - ago[i % ago.length] * 1000;
+      App._lastChangeAt.set(s.id, t);
+      if (s.status === 'running') App._runStartedAt.set(s.id, t);
+    });
+  });
   await page.click('#btn-dashboard');
   await sleep(1800);
   await shot(page, 'dashboard.png');
