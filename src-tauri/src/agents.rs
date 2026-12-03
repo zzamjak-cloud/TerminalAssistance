@@ -86,7 +86,13 @@ pub const AGENTS: &[AgentSpec] = &[
         package_markers: &["@google/gemini-cli"],
         title_only: &[],
         side_commands: &["mcp", "extensions"],
-        resume: None,
+        // 대화 id 는 훅(설정의 'Gemini CLI 훅')이 알려 줄 때만 안다 — 폴더별 기록 위치 규칙이 바뀌는 중이라 직접 찾지 않는다
+        resume: Some(ResumeSpec {
+            template: "gemini{flags} --resume {id}",
+            bool_flags: &["--yolo", "-y", "--sandbox", "-s"],
+            value_flags: &["-m", "--model", "--approval-mode"],
+            uuid_ids: true,
+        }),
     },
     // opencode: node 런처(opencode-ai) → 플랫폼 실행 파일 opencode
     AgentSpec {
@@ -138,9 +144,30 @@ pub const AGENTS: &[AgentSpec] = &[
         package_markers: &["@github/copilot"],
         title_only: &[],
         side_commands: &[],
-        resume: None,
+        // 대화 id 는 훅(설정의 'Copilot CLI 훅')이 알려 줄 때만 — 기록 폴더 형식은 공개되지 않았다
+        resume: Some(ResumeSpec {
+            template: "copilot{flags} --resume {id}",
+            bool_flags: &["--allow-all-tools", "--allow-all", "--yolo", "--allow-all-paths"],
+            value_flags: &["--model", "--add-dir"],
+            uuid_ids: false,
+        }),
     },
 ];
+
+impl Agent {
+    /// 훅 상태 파일·설정에 쓰는 소문자 이름
+    pub fn key(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Codex => "codex",
+            Agent::Gemini => "gemini",
+            Agent::Opencode => "opencode",
+            Agent::Antigravity => "antigravity",
+            Agent::Cursor => "cursor",
+            Agent::Copilot => "copilot",
+        }
+    }
+}
 
 pub fn spec(agent: Agent) -> &'static AgentSpec {
     AGENTS

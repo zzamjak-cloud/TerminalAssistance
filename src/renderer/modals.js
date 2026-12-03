@@ -659,6 +659,10 @@ Object.assign(App, {
             ${group(tr('허가 대기 감지'), '', tr('AI 도구 설정 파일에 연동을 병합합니다. 원본은 백업합니다.'))}
             ${toggle('m-hook-claude', hooks.claude, tr('Claude Code 훅'), '~/.claude/settings.json')}
             ${toggle('m-hook-codex', hooks.codex, tr('Codex 알림'), '~/.codex/config.toml')}
+            ${toggle('m-hook-gemini', hooks.gemini, tr('Gemini CLI 훅'), '~/.gemini/settings.json')}
+            ${toggle('m-hook-copilot', hooks.copilot, tr('Copilot CLI 훅'), '~/.copilot/hooks/ta-status.json')}
+            ${toggle('m-hook-opencode', hooks.opencode, tr('opencode 플러그인'), '~/.config/opencode/plugins/ta-status.js')}
+            <div class="set-help block">${tr('Antigravity CLI·Cursor CLI 는 허가 요청을 알리는 연동이 없어 화면 출력으로 추정합니다.')}</div>
             ${group(tr('컨텍스트 경고'), '', tr('에이전트가 응답을 마쳤을 때 대화가 길면 터미널 하단에 알립니다. 입력은 자동으로 보내지 않습니다.'))}
             ${row(tr('Claude Code 경고 기준'), tr('K 토큰 · 0 = 끔'), `<input type="number" id="m-ctx-claude" min="0" max="10000" value="${Number(st.contextWarnClaudeK ?? 200)}">`, ' compact')}
             ${row(tr('Codex 경고 기준'), tr('컨텍스트 창 대비 % · 0 = 끔'), `<input type="number" id="m-ctx-codex" min="0" max="100" value="${Number(st.contextWarnCodexPct ?? 60)}">`, ' compact')}
@@ -802,6 +806,11 @@ Object.assign(App, {
           catch (e) { alert(tr('Claude Code 연동 실패: ') + e); }
           try { if (wantCodex !== hooks.codex) await ta.setCodexHooks(wantCodex); }
           catch (e) { alert(tr('Codex 연동 실패: ') + e); }
+          for (const [agent, name] of [['gemini', 'Gemini CLI'], ['copilot', 'Copilot CLI'], ['opencode', 'opencode']]) {
+            const want = m.querySelector(`#m-hook-${agent}`).checked;
+            try { if (want !== !!hooks[agent]) await ta.setAgentHooks(agent, want); }
+            catch (e) { alert(tr('{name} 연동 실패: ', { name }) + e); }
+          }
           TerminalView.setFontSize(App.state.settings.fontSize);
           TerminalView.setFontFamily();
           TerminalView.applyReadability();

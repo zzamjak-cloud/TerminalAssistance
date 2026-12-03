@@ -82,6 +82,8 @@
     hooksStatus: () => invoke('hooks_status'),
     setClaudeHooks: (enable) => invoke('set_claude_hooks', { enable }),
     setCodexHooks: (enable) => invoke('set_codex_hooks', { enable }),
+    // Gemini CLI·Copilot CLI 훅, opencode 플러그인 — agent: 'gemini' | 'copilot' | 'opencode'
+    setAgentHooks: (agent, enable) => invoke('set_agent_hooks', { agent, enable }),
     // UserPromptSubmit 훅이 마지막으로 받은 프롬프트 { hooked, id, prompt } (예약 큐 전송 확정용)
     hookPrompt: (sessionId) => invoke('hook_prompt', { sessionId }),
 

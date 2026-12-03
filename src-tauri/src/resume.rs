@@ -493,7 +493,7 @@ pub async fn collect_resume_entries(targets: Vec<ResumeTarget>) -> Vec<ResumeEnt
                 proc_cwd,
                 spawn_cwd: t.cwd.clone(),
                 agent_cmd: t.agent_cmd.clone(),
-                hook_sid: if agent == Agent::Claude { crate::hooks::claude_session_of(t.id.clone()) } else { None },
+                hook_sid: crate::hooks::agent_session_of(&t.id).filter(|(a, _)| a == agent.key()).map(|(_, s)| s),
             }
         })
         .collect();

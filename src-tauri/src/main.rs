@@ -3,6 +3,7 @@
 
 mod claude;
 mod agent_history;
+mod agent_hooks;
 mod agents;
 mod antigravity_usage;
 mod claude_usage;
@@ -1392,6 +1393,7 @@ fn main() {
             }
             hooks::clean_state_dir(); // 이전 실행이 남긴 훅 상태 파일 정리
             hooks::refresh_hook_script(); // 설치된 훅 스크립트를 최신 임베드 버전으로 갱신
+            agent_hooks::refresh_script();
 
             // 구버전(≤0.5.x)이 남긴 종료 시 세션 스냅샷 정리 —
             // 기능 제거 후에도 평문 터미널 기록이 디스크에 남지 않게 한다
@@ -1491,6 +1493,7 @@ fn main() {
             hooks::hook_prompt,
             hooks::set_claude_hooks,
             hooks::set_codex_hooks,
+            agent_hooks::set_agent_hooks,
             remote::remote_get_config,
             remote::remote_set_config,
             remote::remote_start_pairing,

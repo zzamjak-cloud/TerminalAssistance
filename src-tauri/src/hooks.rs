@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 /// 훅 스크립트 식별 마커 — 설치 여부 판정과 제거 시 우리 항목 선별에 사용
-const MARKER: &str = "ta-hook";
+pub(crate) const MARKER: &str = "ta-hook";
 
 /// 훅 상태 파일 본문 → JSON. Windows 훅은 PowerShell 로 기록해 UTF-8 BOM 이 붙을 수 있는데
 /// serde_json 은 BOM 을 값 시작으로 보지 않아 통째로 파싱에 실패한다. 앞의 BOM 을 떼고 읽는다.
@@ -110,11 +110,11 @@ exit 0
 /// 훅이 설치 대상으로 삼는 Claude Code 이벤트 목록
 const CLAUDE_EVENTS: [&str; 5] = ["UserPromptSubmit", "PostToolUse", "Stop", "Notification", "SessionEnd"];
 
-fn home() -> Result<PathBuf, String> {
+pub(crate) fn home() -> Result<PathBuf, String> {
     crate::claude::home_dir().ok_or_else(|| tr("홈 디렉토리를 찾을 수 없습니다").into())
 }
 
-fn hooks_dir(home: &PathBuf) -> PathBuf {
+pub(crate) fn hooks_dir(home: &PathBuf) -> PathBuf {
     home.join(".terminal-assistance").join("hooks")
 }
 
@@ -262,10 +262,17 @@ pub fn refresh_hook_script() {
 /// 훅이 기록해 둔 해당 터미널 세션의 Claude 세션 UUID (채팅 뷰의 jsonl 식별용)
 #[tauri::command]
 pub fn claude_session_of(session_id: String) -> Option<String> {
+    agent_session_of(&session_id).filter(|(a, _)| a == "claude").map(|(_, sid)| sid)
+}
+
+/// 상태 파일의 (에이전트, 대화 id). Claude 훅은 agent 를 쓰지 않으므로 없으면 claude 로 본다
+pub fn agent_session_of(session_id: &str) -> Option<(String, String)> {
     let dir = state_dir()?;
     let text = fs::read_to_string(dir.join(format!("{}.json", session_id))).ok()?;
     let v = parse_state_json(&text)?;
-    v["sid"].as_str().filter(|s| !s.is_empty()).map(str::to_string)
+    let sid = v["sid"].as_str().filter(|s| !s.is_empty())?.to_string();
+    let agent = v["agent"].as_str().unwrap_or("claude").to_string();
+    Some((agent, sid))
 }
 
 /// 훅이 기록한 세션별 최신 상태
@@ -332,7 +339,7 @@ fn write_hook_script(home: &PathBuf) -> Result<(), String> {
 }
 
 /// 원자적 저장 — 병합 도중 크래시로 사용자 설정이 깨지지 않게
-fn atomic_write(path: &PathBuf, text: &str) -> Result<(), String> {
+pub(crate) fn atomic_write(path: &PathBuf, text: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         let _ = fs::create_dir_all(dir);
     }
@@ -492,7 +499,11 @@ fn codex_installed(home: &PathBuf) -> bool {
 #[tauri::command]
 pub fn hooks_status() -> serde_json::Value {
     let Ok(home) = home() else { return json!({ "claude": false, "codex": false }) };
-    json!({ "claude": claude_installed(&home), "codex": codex_installed(&home) })
+    let mut v = json!({ "claude": claude_installed(&home), "codex": codex_installed(&home) });
+    if let (Some(o), Value::Object(more)) = (v.as_object_mut(), crate::agent_hooks::status()) {
+        o.extend(more);
+    }
+    v
 }
 
 #[tauri::command]
