@@ -248,9 +248,15 @@ export const TerminalAssistanceStatus = async () => {
       fs.renameSync(tmp, file);
     } catch {}
   };
+  // 이어하기 대상 = 가장 최근에 일한 최상위 세션 (/new 로 새 대화를 열면 그쪽으로 바뀐다)
   const note = (sid) => {
-    if (sid && !main && !children.has(sid) && /^[A-Za-z0-9_-]+$/.test(sid)) main = sid;
+    if (sid && !children.has(sid) && /^[A-Za-z0-9_-]+$/.test(sid)) main = sid;
   };
+  // opencode 가 끝나면 상태 파일을 지운다 — 남아 있으면 이 탭의 다음 셸 작업까지 에이전트 작업으로 보인다.
+  // (SIGINT 처리기는 opencode 자신의 Ctrl+C 처리를 가릴 수 있어 걸지 않는다)
+  process.on("exit", () => {
+    try { fs.unlinkSync(file); } catch {}
+  });
   return {
     event: async ({ event }) => {
       try {
@@ -260,12 +266,13 @@ export const TerminalAssistanceStatus = async () => {
           case "session.created":
           case "session.updated":
             if (info.parentID) children.add(info.id);
-            else note(info.id);
             return;
           case "session.status": {
             const t = p.status && p.status.type;
-            note(p.sessionID);
-            if (t === "busy" || t === "retry") busy.add(p.sessionID);
+            if (t === "busy" || t === "retry") {
+              note(p.sessionID);
+              busy.add(p.sessionID);
+            }
             else if (t === "idle") busy.delete(p.sessionID);
             else return;
             break;

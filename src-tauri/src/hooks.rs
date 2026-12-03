@@ -130,6 +130,25 @@ pub fn clean_state_dir() {
     }
 }
 
+/// Claude 훅이 쓴 상태 파일만 지운다 (agent 가 없거나 claude) — 다른 도구의 연동 상태는 그대로 둔다
+fn clean_claude_states() {
+    let Some(dir) = state_dir() else { return };
+    let Ok(entries) = fs::read_dir(&dir) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let mine = fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| parse_state_json(&t))
+            .is_some_and(|v| v["agent"].as_str().unwrap_or("claude") == "claude");
+        if mine {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
 /// 터미널 세션별 마지막 Claude 세션 UUID 보관소. state 와 달리 앱 재시작에도 지우지 않는다 —
 /// 복원된 터미널 세션은 같은 id 로 되살아나므로 이 기록으로 이어갈 대화를 정확히 찾는다.
 fn last_dir() -> Option<PathBuf> {
@@ -388,7 +407,7 @@ pub fn install_claude() -> Result<(), String> {
 pub fn uninstall_claude() -> Result<(), String> {
     let home = home()?;
     // 남은 상태 파일이 '훅 동작 중'으로 오인되지 않게 함께 비운다
-    clean_state_dir();
+    clean_claude_states();
     let path = home.join(".claude").join("settings.json");
     let Ok(text) = fs::read_to_string(&path) else { return Ok(()) };
     let Ok(mut root) = serde_json::from_str::<Value>(&text) else {
