@@ -131,14 +131,14 @@
         <div class="f-copy">
           <p class="f-tag"><span class="dot waiting" aria-hidden="true"></span><span data-i18n="f2.tag">전 세션 대시보드</span></p>
           <h3 data-i18n="f2.title">개입해야 할 세션이 맨 앞에</h3>
-          <p data-i18n-html="f2.p"><kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> 로 모든 세션의 상태를 한 화면에 봅니다. 카드는 프로젝트 단위로 묶이고, 허가 대기·완료가 항상 앞에 와서 내가 개입해야 할 세션을 먼저 보게 됩니다.</p>
+          <p data-i18n-html="f2.p"><kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> 로 모든 세션의 상태를 한 화면에 봅니다. 상태 정렬에서는 허가 대기 → 완료 → 진행중 → 대기중 구역으로 나뉘어, 내가 개입해야 할 세션을 먼저 보게 됩니다. 카드에는 몇 분째 기다리는지, 얼마나 진행했는지, 언제 끝났는지가 적힙니다.</p>
           <ul>
             <li data-i18n="f2.li1">카드 클릭은 그 세션으로 전환, 우클릭은 분할 패널 배정입니다.</li>
             <li data-i18n="f2.li2">정렬은 상태·프로젝트·최근 활동 중에서 고릅니다.</li>
           </ul>
         </div>
         <figure class="f-media frame">
-          <img src="assets/media/dashboard.png" width="1600" height="1000" loading="lazy" data-zoom alt="프로젝트별로 묶인 세션 카드와 상태별 개수를 보여 주는 전 세션 대시보드" data-i18n-alt="f2.alt">
+          <img src="assets/media/dashboard.png" width="1600" height="1000" loading="lazy" data-zoom alt="허가 대기·완료·진행중·대기중 구역으로 나뉜 세션 카드와 경과 시간을 보여 주는 전 세션 대시보드" data-i18n-alt="f2.alt">
         </figure>
       </article>
 
@@ -390,8 +390,8 @@
         <summary data-i18n="m5.sum">분할 화면과 대시보드</summary>
         <div class="d-body">
           <ul>
-            <li data-i18n-html="m5.li1"><kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> 로 대시보드를 엽니다. 카드는 프로젝트 단위로 묶이고, 프로젝트 머리에 상태별 개수가 요약됩니다.</li>
-            <li data-i18n="m5.li2">허가 대기·완료가 항상 앞에 와서 내가 개입해야 할 세션을 먼저 봅니다. 정렬은 상태·프로젝트·최근 활동 중에서 고릅니다.</li>
+            <li data-i18n-html="m5.li1"><kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> 로 대시보드를 엽니다. 상태 정렬은 상태 구역으로, 프로젝트·최근 활동 정렬은 프로젝트 단위로 묶어 보여 줍니다.</li>
+            <li data-i18n="m5.li2">허가 대기 카드만 주황으로 강조되고, 카드 아랫줄에 "4분째 대기", "2:12 진행중", "18분 전 완료"처럼 경과 시간이 적힙니다.</li>
             <li data-i18n="m5.li3">카드를 <strong>클릭</strong>하면 그 세션으로 전환하고, <strong>우클릭</strong>하면 분할 패널에 배정합니다. 대시보드는 열린 채로 남아 연달아 배치할 수 있습니다.</li>
             <li data-i18n="m5.li4">분할은 최대 6개 패널까지입니다. 앱을 다시 켜면 분할 배치까지 복원됩니다.</li>
             <li data-i18n="m5.li5">세션 카드 우클릭 메뉴의 '세션 종료'는 실수 방지를 위해 두 번 눌러야 종료됩니다.</li>

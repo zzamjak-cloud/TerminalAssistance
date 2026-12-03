@@ -61,10 +61,10 @@
 
     'f2.tag': 'All-session dashboard',
     'f2.title': 'The sessions that need you come first',
-    'f2.p': 'Press <kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to see every session on one screen. Cards are grouped by project, and sessions waiting for permission or finished always come first, so you see what needs your attention.',
+    'f2.p': 'Press <kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> to see every session on one screen. Sorted by status, cards fall into awaiting approval → done → running → idle sections, so you see what needs you first. Each card shows how long it has waited, run, or been done.',
     'f2.li1': 'Click a card to switch to that session; right-click to assign it to a split panel.',
     'f2.li2': 'Sort by status, project, or recent activity.',
-    'f2.alt': 'All-session dashboard with session cards grouped by project and per-status counts',
+    'f2.alt': 'All-session dashboard with session cards in awaiting approval, done, running and idle sections, with elapsed times',
 
     'f3.tag': 'Command presets',
     'f3.title': 'Your go-to instructions, one click away',
@@ -160,8 +160,8 @@
     'm4.li3': 'The thumbnails in the bottom strip show which images you sent; click one to open the original.',
     'm4.li4': 'In split view, the image is inserted into the panel (prompt box or terminal) where you dropped it.',
     'm5.sum': 'Split view and dashboard',
-    'm5.li1': 'Open the dashboard with <kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>. Cards are grouped by project, with per-status counts summarized at each project header.',
-    'm5.li2': 'Sessions waiting for permission and finished sessions always come first, so you see which ones need you. Sort by status, project, or recent activity.',
+    'm5.li1': 'Open the dashboard with <kbd>Cmd/Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>. Status sort groups cards into status sections; project and recent-activity sorts group them by project.',
+    'm5.li2': 'Only cards awaiting approval are highlighted in orange, and each card shows elapsed time such as “Waiting 4m”, “Running 2:12” or “Done 18m ago”.',
     'm5.li3': '<strong>Click</strong> a card to switch to that session; <strong>right-click</strong> it to assign it to a split panel. The dashboard stays open so you can place several in a row.',
     'm5.li4': 'Split view supports up to 6 panels. The split layout is restored when you relaunch the app.',
     'm5.li5': '“End session” in a session card’s right-click menu needs two presses to avoid accidents.',
