@@ -122,6 +122,8 @@ Object.assign((window.I18N_DICT = window.I18N_DICT || { en: {} }).en, {
   "K 토큰 · 0 = 끔": "K tokens · 0 = off",
   "컨텍스트 창 대비 % · 0 = 끔": "% of context window · 0 = off",
   "세션 실행": "Session launch",
+  "창을 닫아도 백그라운드에서 계속 실행": "Keep running in the background when the window is closed",
+  "창을 닫으면 메뉴 막대(Windows: 알림 영역) 아이콘으로 숨고, 세션·폰 원격·알림은 계속 동작합니다. 완전히 끄려면 Cmd+Q 나 아이콘 메뉴의 종료를 쓰세요.": "Closing the window hides it to the menu bar icon (Windows: notification area); sessions, phone remote and notifications keep working. To quit completely, use Cmd+Q or Quit in the icon menu.",
   "Claude Code 클래식 렌더러": "Claude Code classic renderer",
   "대화를 터미널 스크롤백에 남겨 PC 스크롤·드래그 선택과 폰 스와이프가 매끄럽습니다. 끄면 Claude Code 기본 전체 화면 모드로 실행됩니다. 새 세션부터 적용됩니다.": "Keeps the conversation in terminal scrollback, so PC scrolling, drag selection and phone swiping stay smooth. When off, Claude Code runs in its default full-screen mode. Applies to new sessions.",
   "닫을 때 백그라운드 프로세스도 종료": "Stop background processes on close",

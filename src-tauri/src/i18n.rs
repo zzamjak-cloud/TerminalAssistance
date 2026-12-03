@@ -13,6 +13,7 @@ pub fn set_ui_language(lang: String) {
     // 앱 메뉴는 언어를 알기 전(setup)에 만들어지므로 여기서 다시 맞춘다
     #[cfg(target_os = "macos")]
     crate::refresh_menu_language();
+    crate::tray::refresh_language();
 }
 
 fn table() -> &'static HashMap<&'static str, &'static str> {
@@ -67,6 +68,11 @@ pub fn trf(ko: &'static str, args: &[(&str, &dyn Display)]) -> String {
 // 키 = 코드에서 tr/trf 에 넘기는 한국어 원문(그대로).
 const EN: &[(&str, &str)] = &[
     ("Terminal Assistance 종료", "Quit Terminal Assistance"),
+    ("Terminal Assistance 열기", "Open Terminal Assistance"),
+    ("허가 대기 없음", "No sessions waiting"),
+    ("허가 대기 {n} — 열기", "{n} waiting for permission — open"),
+    ("창을 닫아도 계속 실행 중", "Still running in the background"),
+    ("세션은 백그라운드에서 계속 실행됩니다. 메뉴 막대(Windows: 알림 영역) 아이콘에서 다시 열거나 종료할 수 있습니다.", "Sessions keep running. Reopen or quit from the menu bar icon (Windows: notification area)."),
     // 세션 미리보기·기본 이름
     ("대화 내용 미리보기 없음", "No conversation preview"),
     ("대화 내용 없음", "No conversation"),

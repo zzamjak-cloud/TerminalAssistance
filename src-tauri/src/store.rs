@@ -93,6 +93,12 @@ pub struct Settings {
     /// 탭·앱을 닫을 때 그 세션이 띄운 백그라운드 프로세스(서버 등)도 함께 끝낸다 — 남아서 자원을 쓰지 않게
     #[serde(rename = "killBackgroundOnClose", default = "default_true")]
     pub kill_background_on_close: bool,
+    /// 창을 닫으면 앱을 끝내지 않고 메뉴 막대·알림 영역 아이콘으로 숨긴다 — 세션·폰 원격·알림은 계속 동작
+    #[serde(rename = "keepRunningOnClose", default = "default_true")]
+    pub keep_running_on_close: bool,
+    /// '창을 닫아도 계속 실행' 안내를 이미 보였는가 (처음 숨길 때 한 번만)
+    #[serde(rename = "closeHintShown", default)]
+    pub close_hint_shown: bool,
     /// 에이전트 응답 완료 시 Claude 컨텍스트가 이 값(K 토큰) 이상이면 경고 배너 (0 = 끔)
     #[serde(rename = "contextWarnClaudeK", default = "default_context_warn_claude_k")]
     pub context_warn_claude_k: u32,
@@ -134,6 +140,8 @@ impl Default for Settings {
             min_contrast: 1.0,
             claude_classic_renderer: true,
             kill_background_on_close: true,
+            keep_running_on_close: true,
+            close_hint_shown: false,
             context_warn_claude_k: 200,
             context_warn_codex_pct: 60,
         }

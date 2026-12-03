@@ -67,6 +67,7 @@
       minContrast: patch.minContrast ?? null,
       claudeClassicRenderer: patch.claudeClassicRenderer ?? null,
       killBackgroundOnClose: patch.killBackgroundOnClose ?? null,
+      keepRunningOnClose: patch.keepRunningOnClose ?? null,
       contextWarnClaudeK: patch.contextWarnClaudeK ?? null,
       contextWarnCodexPct: patch.contextWarnCodexPct ?? null
     }),

@@ -703,6 +703,17 @@ impl PtyManager {
                 for (id, status, busy_ms) in changed {
                     emit_status(&app, &events, &id, status, busy_ms);
                 }
+                let waiting: Vec<String> = {
+                    let map = plock(&metas);
+                    let mut w: Vec<_> = map
+                        .values()
+                        .filter(|m| !m.exited && m.status == Status::Waiting)
+                        .map(|m| (m.created_at_ms, m.id.clone()))
+                        .collect();
+                    w.sort();
+                    w.into_iter().map(|(_, id)| id).collect()
+                };
+                crate::tray::set_waiting(waiting);
             }
         });
     }

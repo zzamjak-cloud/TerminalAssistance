@@ -19,6 +19,7 @@ mod pty;
 mod remote;
 mod resume;
 mod store;
+mod tray;
 mod util;
 mod worktree;
 
@@ -396,6 +397,7 @@ fn update_settings(
     min_contrast: Option<f32>,
     claude_classic_renderer: Option<bool>,
     kill_background_on_close: Option<bool>,
+    keep_running_on_close: Option<bool>,
     context_warn_claude_k: Option<u32>,
     context_warn_codex_pct: Option<u32>,
 ) -> Result<store::Settings, String> {
@@ -429,6 +431,9 @@ fn update_settings(
     }
     if let Some(v) = kill_background_on_close {
         s.data.settings.kill_background_on_close = v;
+    }
+    if let Some(v) = keep_running_on_close {
+        s.data.settings.keep_running_on_close = v;
     }
     if let Some(v) = context_warn_claude_k {
         s.data.settings.context_warn_claude_k = v.min(10_000);
@@ -980,6 +985,45 @@ fn confirm_quit(app: AppHandle) {
     quit_now(&app);
 }
 
+/// 메뉴의 '종료'(Cmd+Q·트레이) — 작업 중이면 확인 모달, 아니면 바로 종료.
+/// 창이 숨어 있으면 모달이 보이지 않으므로 먼저 창을 띄운다.
+pub(crate) fn request_quit(app: &AppHandle) {
+    if intercept_quit(app) {
+        reveal_session(app, None);
+    } else {
+        quit_now(app);
+    }
+}
+
+/// 창 닫기(X·Cmd+W)를 숨기기로 처리할 것인가 — 설정이 켜져 있고 되돌아올 아이콘이 떠 있을 때만
+fn hide_on_close(app: &AppHandle) -> bool {
+    use std::sync::atomic::Ordering;
+    !QUIT_CONFIRMED.load(Ordering::SeqCst)
+        && tray::is_ready()
+        && app
+            .try_state::<Mutex<Store>>()
+            .is_some_and(|s| plock(&s).data.settings.keep_running_on_close)
+}
+
+/// 처음 창을 숨겼을 때 한 번만 '계속 실행 중' 안내 알림
+fn hint_first_hide(app: &AppHandle) {
+    let Some(store) = app.try_state::<Mutex<Store>>() else { return };
+    {
+        let mut s = plock(&store);
+        if s.data.settings.close_hint_shown {
+            return;
+        }
+        s.data.settings.close_hint_shown = true;
+        let _ = s.save();
+    }
+    let _ = show_clickable_notification(
+        app,
+        tr("창을 닫아도 계속 실행 중").to_string(),
+        tr("세션은 백그라운드에서 계속 실행됩니다. 메뉴 막대(Windows: 알림 영역) 아이콘에서 다시 열거나 종료할 수 있습니다.").to_string(),
+        None,
+    );
+}
+
 // macOS 의 기본 Quit 메뉴(Cmd+Q)는 NSApp terminate: 로 바로 끝나 ExitRequested 를 거치지 않는다
 // (tao 에 applicationShouldTerminate 가 없음) — 직접 만든 항목으로 바꿔 종료 확인을 거치게 한다
 #[cfg(target_os = "macos")]
@@ -1075,7 +1119,7 @@ fn notify(
 
 // 알림 클릭 처리 — 창을 복원·포커스하고 프론트에 대상 세션을 알린다.
 // 크래시 복구로 재생성된 창은 라벨이 "main" 이 아닐 수 있어 아무 창이나 찾는다.
-fn reveal_session(app: &AppHandle, session_id: Option<String>) {
+pub(crate) fn reveal_session(app: &AppHandle, session_id: Option<String>) {
     if let Some(win) = app.webview_windows().values().next().cloned() {
         let _ = win.unminimize();
         let _ = win.show();
@@ -1297,8 +1341,8 @@ fn main() {
     #[cfg(target_os = "macos")]
     let builder = builder.menu(build_macos_menu).on_menu_event(|app, event| {
         // 작업 중이면 확인 모달, 아니면 바로 종료 (업데이트 재시작 중이면 QUIT_CONFIRMED 로 통과)
-        if event.id().as_ref() == QUIT_MENU_ID && !intercept_quit(app) {
-            quit_now(app);
+        if event.id().as_ref() == QUIT_MENU_ID {
+            request_quit(app);
         }
     });
     builder
@@ -1314,7 +1358,15 @@ fn main() {
         .manage(remote::RemoteHub::new())
         .on_window_event(|win, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if intercept_quit(win.app_handle()) {
+                let app = win.app_handle();
+                // 상주 모드: 창만 숨기고 세션·원격·알림은 계속 (완전 종료는 Cmd+Q·트레이 '종료')
+                if hide_on_close(app) {
+                    api.prevent_close();
+                    let _ = win.hide();
+                    hint_first_hide(app);
+                    return;
+                }
+                if intercept_quit(app) {
                     api.prevent_close();
                 }
             }
@@ -1332,6 +1384,10 @@ fn main() {
                 let _ = win.set_title(&title);
             }
             remote::init(app.handle()); // 설정이 켜져 있으면 원격 서버 기동 + 푸시 감시
+            if let Err(e) = tray::init(app.handle()) {
+                // 아이콘이 없으면 hide_on_close 가 꺼져 창 닫기 = 종료로 동작한다
+                eprintln!("트레이 아이콘 생성 실패: {e}");
+            }
             hooks::clean_state_dir(); // 이전 실행이 남긴 훅 상태 파일 정리
             hooks::refresh_hook_script(); // 설치된 훅 스크립트를 최신 임베드 버전으로 갱신
 
@@ -1461,6 +1517,11 @@ fn main() {
                 if reap {
                     orphans::reap_sessions(&_app.state::<PtyManager>().shell_pids(), std::time::Duration::from_secs(2));
                 }
+            }
+            // macOS: 창을 숨긴 채 Dock 아이콘을 누르면 다시 띄운다
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                reveal_session(_app, None);
             }
             if let tauri::RunEvent::ExitRequested { code, api, .. } = &_event {
                 // 크래시 복구 중(창 재생성 사이, 창 0개)의 자동 종료 요청만 무시 —
