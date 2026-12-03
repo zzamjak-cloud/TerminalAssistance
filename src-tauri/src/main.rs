@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod claude;
+mod agents;
 mod antigravity_usage;
 mod claude_usage;
 mod codex;

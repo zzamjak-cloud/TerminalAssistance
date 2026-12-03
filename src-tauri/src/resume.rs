@@ -6,14 +6,10 @@
 // 그래서 플래그는 사용자가 셸에서 실행한 명령 줄(프론트가 note_agent_command 로 알림)에서 가져온다.
 // 순수 파서는 unix 조회 경로에서만 쓰인다 — Windows 빌드의 미사용 경고를 막는다
 #![cfg_attr(not(unix), allow(dead_code))]
+pub use crate::agents::Agent;
+use crate::agents;
 use crate::store::ResumeEntry;
 use std::collections::{HashMap, HashSet};
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Agent {
-    Claude,
-    Codex,
-}
 
 /// 재개 명령을 만들 탭 하나의 스냅샷 (PtyManager 가 채운다)
 pub struct ResumeTarget {
@@ -81,11 +77,7 @@ fn basename(s: &str) -> &str {
 }
 
 fn agent_by_name(name: &str) -> Option<Agent> {
-    match name {
-        "claude" | "Claude" => Some(Agent::Claude),
-        "codex" => Some(Agent::Codex),
-        _ => None,
-    }
+    agents::by_process_name(name)
 }
 
 // 스크립트형 설치(npm 의 node 래퍼 등)는 인터프리터가 첫 토큰이고 실제 명령은 둘째 토큰이다
@@ -99,11 +91,8 @@ pub fn classify_process(comm: &str, args: &str) -> Option<Agent> {
     if comm.contains(".app/Contents") || first.contains(".app/Contents") {
         return None;
     }
-    if args.contains("@anthropic-ai/claude-code") {
-        return Some(Agent::Claude);
-    }
-    if args.contains("@openai/codex") {
-        return Some(Agent::Codex);
+    if let Some(a) = agents::by_package(args) {
+        return Some(a);
     }
     if let Some(a) = agent_by_name(basename(comm)).or_else(|| agent_by_name(basename(first))) {
         return Some(a);
@@ -206,18 +195,9 @@ fn safe_value(v: &str) -> bool {
 /// 허용 목록 밖의 플래그·위치 인자(첫 프롬프트)·기존 resume/continue 인자는 버린다.
 pub fn allowed_flags(agent: Agent, line: &str) -> Vec<String> {
     let toks = tokenize(line);
-    let (name, bools, vals): (&str, &[&str], &[&str]) = match agent {
-        Agent::Claude => (
-            "claude",
-            &["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"],
-            &["--permission-mode", "--model"],
-        ),
-        Agent::Codex => (
-            "codex",
-            &["--yolo", "--dangerously-bypass-approvals-and-sandbox", "--full-auto"],
-            &["-m", "--model", "-a", "--ask-for-approval", "-s", "--sandbox"],
-        ),
-    };
+    let spec = agents::spec(agent);
+    let Some(r) = &spec.resume else { return Vec::new() };
+    let (name, bools, vals) = (spec.command, r.bool_flags, r.value_flags);
     if toks.first().map(String::as_str) != Some(name) {
         return Vec::new();
     }
@@ -267,10 +247,8 @@ pub fn build_resume_command(
     spawn_cwd: &str,
 ) -> String {
     let flag_str: String = flags.iter().map(|f| format!(" {f}")).collect();
-    let base = match agent {
-        Agent::Claude => format!("claude{flag_str} --resume {session_id}"),
-        Agent::Codex => format!("codex{flag_str} resume {session_id}"),
-    };
+    let Some(r) = &agents::spec(agent).resume else { return String::new() };
+    let base = r.template.replace("{flags}", &flag_str).replace("{id}", session_id);
     match proc_cwd {
         Some(c) if !same_dir(c, spawn_cwd) => format!("cd {} && {}", sh_quote(c), base),
         _ => base,
@@ -323,6 +301,7 @@ pub fn assign_sessions(
         .zip(picked)
         .filter_map(|(d, sid)| {
             let sid = sid?;
+            agents::spec(d.agent).resume.as_ref()?; // 이어하기를 모르는 도구는 건너뛴다
             let flags = d.agent_cmd.as_deref().map(|l| allowed_flags(d.agent, l)).unwrap_or_default();
             Some(ResumeEntry {
                 session_id: d.id.clone(),
@@ -335,7 +314,7 @@ pub fn assign_sessions(
 /// 프론트가 알리는 줄이 에이전트 실행 명령인가 (`claude ...` / `codex ...`)
 pub fn is_agent_command_line(line: &str) -> bool {
     let first = line.split_whitespace().next().unwrap_or("");
-    agent_by_name(first).is_some() && first != "Claude"
+    agents::by_command(first).is_some()
 }
 
 // ── 시스템 조회 (unix) ──
