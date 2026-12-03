@@ -773,6 +773,10 @@ Object.assign(App, {
     const menu = document.createElement('div');
     menu.className = 'pane-preset-menu hidden';
     menu.setAttribute('role', 'menu');
+    // 항목만 스크롤하고 '프리셋 관리…' 는 목록 밖 아래에 고정 — 항목이 많아도 가려지지 않게
+    const list = document.createElement('div');
+    list.className = 'pane-preset-list';
+    menu.appendChild(list);
     const header = (text, n) => {
       const h = document.createElement('div');
       h.className = 'pane-preset-group';
@@ -816,15 +820,15 @@ Object.assign(App, {
       item.oncontextmenu = (e) => { e.preventDefault(); openEdit(p); };
       return item;
     };
-    if (globals.length) menu.appendChild(header(tr('전역'), globals.length));
-    for (const p of globals) menu.appendChild(makeItem(p, true)); // 전역은 항상 맨앞
+    if (globals.length) list.appendChild(header(tr('전역'), globals.length));
+    for (const p of globals) list.appendChild(makeItem(p, true)); // 전역은 항상 맨앞
     if (projs.length) {
       const proj = App.state.projects.find((x) => x.id === projectId);
       const h = header(proj ? tr('{name} 전용', { name: proj.name }) : tr('프로젝트 전용'), projs.length);
       if (globals.length) h.classList.add('divided');
-      menu.appendChild(h);
+      list.appendChild(h);
     }
-    for (const p of projs) menu.appendChild(makeItem(p, false));
+    for (const p of projs) list.appendChild(makeItem(p, false));
 
     // '프리셋 관리' — 관리 팝업을 이 패널 세션의 프로젝트 기준으로 연다
     const add = document.createElement('button');
@@ -835,7 +839,7 @@ Object.assign(App, {
     menu.appendChild(add);
 
     makeSortable({
-      container: menu,
+      container: list,
       itemSelector: '.pane-preset-item[data-id]',
       axis: 'y',
       ignore: '.ppi-edit',
