@@ -404,6 +404,21 @@ const TerminalView = {
       const frag = chars.slice(skip).join('');
       if (Array.from(frag).length >= 12 && text.endsWith(frag)) return true;
     }
+    // ③ TUI 가 입력 상자 안에서 직접 줄을 넘겨 그린 경우 (agy 등 — 버퍼에 이어진 줄 표시가 없다).
+    //    위로 몇 줄을 이어 붙여 공백·상자 테두리를 빼고 비교한다 (줄을 넘긴 자리의 공백이 사라지므로).
+    const squash = (s) => s.replace(/[\s─-╿|]+/g, '');
+    const want = squash(text);
+    if (Array.from(want).length < 8) return false;
+    let acc = '';
+    for (let i = y; i >= Math.max(0, y - 8); i--) {
+      const line = b.getLine(i);
+      if (!line) break;
+      acc = squash(line.translateToString(true)) + acc;
+      if (i < y && acc.endsWith(want)) {
+        const before = acc.slice(0, acc.length - want.length);
+        return before === '' || /[>$#%:❯›\]]$/.test(before);
+      }
+    }
     return false;
   },
 

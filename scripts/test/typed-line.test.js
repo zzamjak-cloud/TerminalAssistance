@@ -136,6 +136,22 @@ exports.run = function run(t) {
     TerminalView.views.delete(id);
     return why;
   };
+  // 입력 상자 안에서 TUI 가 직접 줄을 넘겨 그린 경우 (agy — isWrapped 표시 없음)
+  {
+    const id = 'multirow-' + (seq++);
+    const prompt = "연결 테스트입니다. 도구를 쓰지 말고 'TA-AGY-OK' 한 줄만 답하세요.";
+    TerminalView.views.set(id, fakeView([
+      ' Gemini 4 Carbon now available!',
+      '─────────────────────────────',
+      "> 연결 테스트입니다. 도구를 쓰지 말고 'TA-AGY-OK' 한 줄만",
+      '  답하세요.',
+      '─────────────────────────────',
+      '                 auto · Gemini 4 Neon · high',
+    ], { cursorAt: 3 }));
+    t.check('여러 줄로 그려진 TUI 입력 상자도 들어간 것으로 본다', TerminalView.textOnInputLine(id, prompt) === true);
+    t.check('다른 내용은 여전히 불일치', TerminalView.textOnInputLine(id, '연결 테스트입니다. 다른 문장입니다.') === false);
+    TerminalView.views.delete(id);
+  }
   t.check("실패 사유: 방향키 → 'invalid'",
     reasonOf(['> abc'], ['a', 'b', 'c', '\x1b[D']) === 'invalid');
   t.check("실패 사유: 화면 불일치 → 'mismatch'",
