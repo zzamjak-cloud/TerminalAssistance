@@ -7,13 +7,17 @@ use std::sync::OnceLock;
 
 static LANG: AtomicU8 = AtomicU8::new(0); // 0 = ko, 1 = en
 
-#[tauri::command]
-pub fn set_ui_language(lang: String) {
+fn store_lang(lang: &str) {
     LANG.store(if lang == "en" { 1 } else { 0 }, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn set_ui_language(app: tauri::AppHandle, lang: String) {
+    store_lang(&lang);
     // 앱 메뉴는 언어를 알기 전(setup)에 만들어지므로 여기서 다시 맞춘다
     #[cfg(target_os = "macos")]
     crate::refresh_menu_language();
-    crate::tray::refresh_language();
+    crate::tray::refresh_language(&app);
 }
 
 fn table() -> &'static HashMap<&'static str, &'static str> {
@@ -263,11 +267,11 @@ mod tests {
     // 영어 경로는 언어를 인자로 받는 tr_in 으로 검증한다.
     #[test]
     fn 기본은_한국어_원문() {
-        set_ui_language("ko".into());
+        store_lang("ko");
         assert_eq!(tr("이름을 입력하세요"), "이름을 입력하세요");
-        set_ui_language("fr".into());
+        store_lang("fr");
         assert_eq!(tr("이름을 입력하세요"), "이름을 입력하세요");
-        set_ui_language("ko".into());
+        store_lang("ko");
     }
 
     #[test]

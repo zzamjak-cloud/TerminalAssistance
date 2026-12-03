@@ -713,7 +713,7 @@ impl PtyManager {
                     w.sort();
                     w.into_iter().map(|(_, id)| id).collect()
                 };
-                crate::tray::set_waiting(waiting);
+                crate::tray::set_waiting(&app, waiting);
             }
         });
     }

@@ -81,8 +81,9 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// 허가 대기 세션 목록이 바뀌었을 때 — 같은 목록이면 아무것도 하지 않는다
-pub fn set_waiting(ids: Vec<String>) {
+/// 허가 대기 세션 목록이 바뀌었을 때 — 같은 목록이면 아무것도 하지 않는다.
+/// 아이콘·메뉴 setter 는 메인 스레드 응답을 기다리므로, 상태 스레드는 갱신을 맡기기만 하고 바로 돌아간다
+pub fn set_waiting(app: &AppHandle, ids: Vec<String>) {
     {
         let mut cur = plock(&WAITING);
         if *cur == ids {
@@ -90,14 +91,15 @@ pub fn set_waiting(ids: Vec<String>) {
         }
         *cur = ids;
     }
-    refresh();
+    let _ = app.run_on_main_thread(refresh);
 }
 
 /// 언어가 바뀌었을 때 글자를 다시 맞춘다
-pub fn refresh_language() {
-    refresh();
+pub fn refresh_language(app: &AppHandle) {
+    let _ = app.run_on_main_thread(refresh);
 }
 
+// 항상 메인 스레드에서 돈다 — 여기서의 setter 는 즉시 실행되어 TRAY 잠금을 쥔 채 다른 스레드를 기다리지 않는다
 fn refresh() {
     let n = plock(&WAITING).len();
     let guard = plock(&TRAY);

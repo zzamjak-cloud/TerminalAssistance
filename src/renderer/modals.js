@@ -663,7 +663,7 @@ Object.assign(App, {
             ${row(tr('Claude Code 경고 기준'), tr('K 토큰 · 0 = 끔'), `<input type="number" id="m-ctx-claude" min="0" max="10000" value="${Number(st.contextWarnClaudeK ?? 200)}">`, ' compact')}
             ${row(tr('Codex 경고 기준'), tr('컨텍스트 창 대비 % · 0 = 끔'), `<input type="number" id="m-ctx-codex" min="0" max="100" value="${Number(st.contextWarnCodexPct ?? 60)}">`, ' compact')}
             ${group(tr('세션 실행'))}
-            ${toggle('m-keep-running', st.keepRunningOnClose !== false, tr('창을 닫아도 백그라운드에서 계속 실행'), tr('창을 닫으면 메뉴 막대(Windows: 알림 영역) 아이콘으로 숨고, 세션·폰 원격·알림은 계속 동작합니다. 완전히 끄려면 Cmd+Q 나 아이콘 메뉴의 종료를 쓰세요.'))}
+            ${toggle('m-keep-running', st.keepRunningOnClose !== false, tr('창을 닫아도 백그라운드에서 계속 실행'), tr('창을 닫으면 메뉴 막대(Windows: 알림 영역) 아이콘으로 숨고, 세션·폰 원격·알림은 계속 동작합니다. 완전히 끄려면 아이콘 메뉴의 종료(macOS 는 Cmd+Q 도 가능)를 쓰세요.'))}
             ${toggle('m-claude-classic', st.claudeClassicRenderer !== false, tr('Claude Code 클래식 렌더러'), tr('대화를 터미널 스크롤백에 남겨 PC 스크롤·드래그 선택과 폰 스와이프가 매끄럽습니다. 끄면 Claude Code 기본 전체 화면 모드로 실행됩니다. 새 세션부터 적용됩니다.'))}
             ${toggle('m-kill-bg', st.killBackgroundOnClose !== false, tr('닫을 때 백그라운드 프로세스도 종료'), tr("탭·앱을 닫을 때 그 세션이 띄운 서버·백그라운드 작업을 함께 끝냅니다. 끄면 남은 것을 사이드바 아래 '백그라운드'에서 볼 수 있습니다. (macOS·Linux)"))}
           </section>
