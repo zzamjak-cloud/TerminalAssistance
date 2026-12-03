@@ -755,8 +755,9 @@ Object.assign(App, {
     return wrap;
   },
 
-  // 프리셋 드롭다운 (패널 헤더용) — 전역(파랑 배경, 맨앞) + 프로젝트 전용 + '+ 프리셋 추가'.
-  // 클릭=즉시 실행, Shift+클릭=입력만, 우클릭=수정. 드래그로 같은 그룹 내 순서 변경.
+  // 프리셋 드롭다운 (패널 헤더용) — 전역 그룹 + 프로젝트 전용 그룹 + '프리셋 관리…'.
+  // 항목 클릭=즉시 실행, Shift+클릭=입력만, 우클릭·✎=수정. 드래그로 같은 그룹 내 순서 변경.
+  // 사용자 색은 상태색과 섞이지 않도록 왼쪽 3px 막대로만 표시한다.
   buildPanePresetMenu(globals, projs, sid, projectId) {
     const wrap = document.createElement('span');
     wrap.className = 'pane-preset-dd';
@@ -764,34 +765,71 @@ Object.assign(App, {
     const total = globals.length + projs.length;
     const btn = document.createElement('button');
     btn.className = 'pane-preset-toggle';
-    btn.textContent = total ? tr('프리셋 {n} ▾', { n: total }) : tr('프리셋 ▾');
-    btn.title = tr('명령 프리셋 (전역 + 프로젝트 전용) — 이 패널의 세션에 실행');
+    // 개수는 메뉴 안 그룹 제목에 적는다 — 버튼 폭이 개수에 따라 흔들리지 않게
+    btn.textContent = tr('프리셋 ▾');
+    btn.title = tr('명령 프리셋 (전역 + 프로젝트 전용) — 이 패널의 세션에 실행') + (total ? ` · ${total}` : '');
     wrap.appendChild(btn);
 
     const menu = document.createElement('div');
     menu.className = 'pane-preset-menu hidden';
+    menu.setAttribute('role', 'menu');
+    const header = (text, n) => {
+      const h = document.createElement('div');
+      h.className = 'pane-preset-group';
+      const t = document.createElement('span');
+      t.textContent = text;
+      const c = document.createElement('span');
+      c.className = 'ppg-count';
+      c.textContent = String(n);
+      h.append(t, c);
+      return h;
+    };
+    const openEdit = (p) => { App.closePanePresetMenus(); App.showPresetModal(p); };
     const makeItem = (p, isGlobal) => {
-      const item = document.createElement('button');
+      // 안에 편집 버튼을 두므로 항목 자체는 button 이 아니라 메뉴 항목 역할의 div
+      const item = document.createElement('div');
       item.className = 'pane-preset-item' + (isGlobal ? ' global' : '');
       item.dataset.id = p.id; // 드래그 정렬 좌표
+      item.setAttribute('role', 'menuitem');
+      item.tabIndex = 0;
       item.title = p.command + '\n' + tr('(클릭=즉시 실행, Shift+클릭=입력만, 우클릭=수정)');
-      item.textContent = p.label;
-      if (p.color) {
-        item.classList.add('colored');
-        item.style.background = p.color;
-        item.style.color = Theme.isDarkHex(p.color) ? '#fff' : '#111';
-      }
-      item.onclick = (e) => { App.closePanePresetMenus(); App.runPreset(p, !e.shiftKey, sid); };
-      item.oncontextmenu = (e) => { e.preventDefault(); App.closePanePresetMenus(); App.showPresetModal(p); };
+      const bar = document.createElement('i');
+      bar.className = 'ppi-bar';
+      if (p.color) bar.style.background = p.color;
+      const label = document.createElement('span');
+      label.className = 'ppi-label';
+      label.textContent = p.label;
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'ppi-edit';
+      edit.textContent = '✎';
+      edit.title = tr('수정');
+      edit.setAttribute('aria-label', tr('수정') + ' — ' + p.label);
+      edit.onclick = (e) => { e.stopPropagation(); openEdit(p); };
+      item.append(bar, label, edit);
+      const run = (insertOnly) => { App.closePanePresetMenus(); App.runPreset(p, !insertOnly, sid); };
+      item.onclick = (e) => run(e.shiftKey);
+      item.onkeydown = (e) => {
+        if (e.target !== item) return;
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(e.shiftKey); }
+      };
+      item.oncontextmenu = (e) => { e.preventDefault(); openEdit(p); };
       return item;
     };
+    if (globals.length) menu.appendChild(header(tr('전역'), globals.length));
     for (const p of globals) menu.appendChild(makeItem(p, true)); // 전역은 항상 맨앞
+    if (projs.length) {
+      const proj = App.state.projects.find((x) => x.id === projectId);
+      const h = header(proj ? tr('{name} 전용', { name: proj.name }) : tr('프로젝트 전용'), projs.length);
+      if (globals.length) h.classList.add('divided');
+      menu.appendChild(h);
+    }
     for (const p of projs) menu.appendChild(makeItem(p, false));
 
     // '프리셋 관리' — 관리 팝업을 이 패널 세션의 프로젝트 기준으로 연다
     const add = document.createElement('button');
     add.className = 'pane-preset-add';
-    add.textContent = tr('⚙ 프리셋 관리 · 추가');
+    add.textContent = tr('프리셋 관리…');
     add.title = tr('프리셋 관리 (추가·수정·삭제·순서·색상)');
     add.onclick = () => { App.closePanePresetMenus(); App.showPresetManager(projectId || null); };
     menu.appendChild(add);
@@ -800,6 +838,7 @@ Object.assign(App, {
       container: menu,
       itemSelector: '.pane-preset-item[data-id]',
       axis: 'y',
+      ignore: '.ppi-edit',
       // 전역(global)↔프로젝트 그룹 간 이동 금지
       canDrop: (srcEl, dstEl) => srcEl.classList.contains('global') === dstEl.classList.contains('global'),
       onDrop: (srcId, dstId, before) => App.movePreset(srcId, dstId, before)

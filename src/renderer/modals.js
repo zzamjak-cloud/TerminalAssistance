@@ -102,7 +102,7 @@ Object.assign(App, {
 
     App.modal(`
       <h3>${tr('프리셋 관리')}</h3>
-      <div class="form-help">${tr('⠿ 를 끌거나 ▲▼ 로 순서를 바꾸고, 색 버튼으로 드롭다운 항목 색을 바꿉니다.')}</div>
+      <div class="form-help">${tr('⠿ 를 끌거나 ▲▼ 로 순서를 바꿉니다. 행을 더블클릭하면 수정합니다. 색은 드롭다운 항목 왼쪽 막대에 표시됩니다.')}</div>
       <div class="pm-cols">
         <div class="pm-col">
           <div class="pm-title">${tr('◆ 전역 프리셋')} <button id="pm-add-g">${tr('+ 추가')}</button></div>
@@ -122,10 +122,9 @@ Object.assign(App, {
           : App.state.presets.filter((x) => !x.projectId);
         let openColorId = null; // 색 선택 줄이 펼쳐진 프리셋 (다시 그려도 유지)
 
-        const paintLabel = (el, color) => {
+        const paintBar = (el, color) => {
           el.style.background = color || '';
-          el.style.color = color ? (Theme.isDarkHex(color) ? '#fff' : '#111') : '';
-          el.classList.toggle('colored', !!color);
+          el.classList.toggle('none', !color);
         };
         const move = async (p, dir) => {
           const g = groupOf(p);
@@ -142,6 +141,16 @@ Object.assign(App, {
           App.renderPanePresets();
         };
 
+        const iconBtn = (cls, glyph, title) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'pm-icon ' + cls;
+          b.textContent = glyph;
+          b.title = title;
+          b.setAttribute('aria-label', title);
+          return b;
+        };
+        // 한 행 = 윗줄(색 막대·이름·버튼) + 아랫줄(명령 전체 폭). 명령이 잘리지 않게 줄을 나눈다
         const row = (p, idx, count) => {
           const wrap = document.createElement('div');
           wrap.className = 'pm-item';
@@ -152,33 +161,37 @@ Object.assign(App, {
           grip.className = 'pm-grip';
           grip.textContent = '⠿';
           grip.title = tr('끌어서 순서 변경');
+          const bar = document.createElement('i');
+          bar.className = 'pm-bar';
+          paintBar(bar, p.color);
           const lb = document.createElement('b');
           lb.className = 'pm-label';
           lb.textContent = p.label;
-          paintLabel(lb, p.color);
           const cmd = document.createElement('span');
           cmd.className = 'pm-cmd';
           cmd.textContent = p.command;
           cmd.title = p.command;
-          const up = document.createElement('button');
-          up.textContent = '▲'; up.title = tr('위로'); up.disabled = idx === 0;
+          const acts = document.createElement('span');
+          acts.className = 'pm-acts';
+          const up = iconBtn('pm-move', '▲', tr('위로'));
+          up.disabled = idx === 0;
           up.onclick = () => move(p, -1);
-          const down = document.createElement('button');
-          down.textContent = '▼'; down.title = tr('아래로'); down.disabled = idx === count - 1;
+          const down = iconBtn('pm-move', '▼', tr('아래로'));
+          down.disabled = idx === count - 1;
           down.onclick = () => move(p, 1);
           const col = document.createElement('button');
-          col.className = 'pm-color';
+          col.type = 'button';
+          col.className = 'pm-icon pm-color';
           col.title = tr('드롭다운 항목 색상');
           col.innerHTML = '<i></i>';
           col.firstChild.style.background = p.color || 'transparent';
           col.firstChild.classList.toggle('none', !p.color);
           col.onclick = () => { openColorId = openColorId === p.id ? null : p.id; render(); };
-          const edit = document.createElement('button');
-          edit.textContent = tr('수정');
+          const edit = iconBtn('pm-edit', '✎', tr('수정'));
           edit.onclick = () => App.showPresetModal(p, { back });
-          const del = document.createElement('button');
-          del.textContent = tr('삭제');
-          del.className = 'pm-del';
+          const del = iconBtn('pm-del', '🗑', tr('삭제'));
+          del.textContent = '';
+          del.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>';
           del.onclick = async () => {
             if (!confirm(tr('프리셋 "{label}" 을 삭제할까요?', { label: p.label }))) return;
             try { await ta.removePreset(p.id); }
@@ -187,7 +200,9 @@ Object.assign(App, {
             App.renderPanePresets();
             render();
           };
-          r.append(grip, lb, cmd, up, down, col, edit, del);
+          acts.append(up, down, col, edit, del);
+          r.append(grip, bar, lb, acts, cmd);
+          r.ondblclick = (e) => { if (!e.target.closest('button')) App.showPresetModal(p, { back }); };
           wrap.appendChild(r);
           if (openColorId === p.id) {
             const chips = document.createElement('div');
@@ -196,7 +211,7 @@ Object.assign(App, {
             const saved = p.color || null;
             App.buildColorChips(chips, p.color, true, (c) => {
               p.color = c || null;
-              paintLabel(lb, c);
+              paintBar(bar, c);
               col.firstChild.style.background = c || 'transparent';
               col.firstChild.classList.toggle('none', !c);
               // 커스텀 색 선택기는 끄는 동안 연속으로 바뀌므로 멈춘 뒤 한 번만 저장한다
@@ -237,7 +252,7 @@ Object.assign(App, {
         m.querySelector('#pm-add-g').onclick = () => App.showPresetModal(null, { scope: '', back });
         if (proj) m.querySelector('#pm-add-p').onclick = () => App.showPresetModal(null, { scope: proj.id, back });
         m.querySelector('#m-close').onclick = close;
-      }, { xl: true });
+      }, { wide: true });
   },
 
   // ── 빈 분할 패널의 '+ 세션 추가': 프로젝트를 골라 그 패널에 새 세션을 연다 ──
@@ -510,7 +525,9 @@ Object.assign(App, {
       <label>${tr('명령')}</label><input type="text" id="m-cmd" placeholder="${tr('예: npm run build && npm test')}">
       <div class="form-help">${tr('변수: {branch}, {projectPath}, {projectName}, {session}, {clipboard}, {input:작업명}')}</div>
       <label>${tr('범위')}</label><select id="m-scope"><option value="">${tr('전역 (모든 세션)')}</option>${opts}</select>
-      <label>${tr('색상 (드롭다운 항목 배경)')}</label><div class="color-chips" id="m-chips"></div>
+      <label>${tr('표시 색')}</label><div class="color-chips" id="m-chips"></div>
+      <div class="form-help">${tr('드롭다운 항목 왼쪽 막대에만 쓰는 구분용 색입니다. 상태를 뜻하지 않으며, 기본은 막대를 표시하지 않습니다.')}</div>
+      <div class="preset-preview"><span class="set-tag">${tr('미리 보기')}</span><div class="pane-preset-item" aria-hidden="true"><i class="ppi-bar"></i><span class="ppi-label"></span></div></div>
       <div class="modal-actions">
         ${existing ? '<button id="m-del" class="danger">' + tr('삭제') + '</button>' : ''}
         <button id="m-cancel">${tr('취소')}</button><button id="m-save">${tr('저장')}</button>
@@ -518,7 +535,10 @@ Object.assign(App, {
       (m, close) => {
         const finish = () => { close(); App.renderPanePresets(); if (mgrOpts && mgrOpts.back) mgrOpts.back(); };
         const label = m.querySelector('#m-label'), cmd = m.querySelector('#m-cmd'), scope = m.querySelector('#m-scope');
-        const getColor = App.buildColorChips(m.querySelector('#m-chips'), existing ? existing.color : null, true);
+        const pvBar = m.querySelector('.preset-preview .ppi-bar');
+        const pvLabel = m.querySelector('.preset-preview .ppi-label');
+        const paintPreview = (c) => { pvBar.style.background = c || 'transparent'; };
+        const getColor = App.buildColorChips(m.querySelector('#m-chips'), existing ? existing.color : null, true, paintPreview);
         if (existing) { label.value = existing.label; cmd.value = existing.command; scope.value = existing.projectId || ''; }
         else if (mgrOpts && mgrOpts.scope !== undefined) {
           scope.value = mgrOpts.scope; // 관리 팝업에서 지정한 범위
@@ -527,6 +547,10 @@ Object.assign(App, {
           const s = App.state.sessions.find((x) => x.id === App.state.activeId);
           if (s && s.projectId) scope.value = s.projectId;
         }
+        const syncPreviewLabel = () => { pvLabel.textContent = label.value.trim() || tr('예: 빌드 & 테스트'); };
+        label.addEventListener('input', syncPreviewLabel);
+        syncPreviewLabel();
+        paintPreview(getColor());
         m.querySelector('#m-cancel').onclick = finish;
         if (existing) m.querySelector('#m-del').onclick = async () => {
           try { await ta.removePreset(existing.id); }

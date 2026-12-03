@@ -451,7 +451,8 @@ button:disabled:hover { border-color: var(--border); }
 .pm-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .pm-col { display: flex; flex-direction: column; min-width: 0; }
 .pm-col .pm-title { margin-top: 10px; }
-.pm-col .pm-list { height: calc(100vh - 230px); max-height: none; padding-right: 2px; }
+/* 내용만큼만 늘어나고, 많아지면 화면 안에서 스크롤 */
+.pm-col .pm-list { max-height: min(520px, calc(100vh - 260px)); padding-right: 2px; }
 .pm-row {
   display: flex; gap: 8px; align-items: center;
   padding: 5px 8px;
@@ -464,20 +465,47 @@ button:disabled:hover { border-color: var(--border); }
 .pm-row span { flex: 1; min-width: 0; color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-row button { padding: 1px 7px; font-size: 11px; flex: none; }
 .pm-row button:disabled { opacity: .35; cursor: default; }
+.pm-row .pm-del { border-color: var(--exited); color: var(--exited); }
+/* 2줄 행: [⠿][막대][이름 ……][버튼들] / 아랫줄 명령 */
+.pm-item .pm-row {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto;
+  column-gap: 8px; row-gap: 2px; align-items: center;
+  padding: 6px 6px 6px 8px;
+  border: 1px solid var(--border); border-radius: 6px;
+  font-size: 12px;
+}
+.pm-item .pm-row:hover, .pm-item .pm-row:focus-within { background: var(--bg-hover); }
 .pm-item { margin-bottom: 4px; }
-.pm-item .pm-row { margin-bottom: 0; cursor: grab; }
+.pm-item .pm-row { cursor: grab; margin-bottom: 0; }
 .pm-item.dragging { opacity: .35; }
-.pm-grip { flex: none; color: var(--fg-dim); font-size: 13px; line-height: 1; }
-/* 라벨은 드롭다운 항목과 같은 색으로 미리 보여 준다 */
-.pm-row .pm-label { padding: 2px 6px; border-radius: 4px; }
-.pm-row .pm-cmd { flex: 1; }
+.pm-grip { grid-row: 1 / 3; color: var(--fg-dim); font-size: 13px; line-height: 1; }
+.pm-bar { width: 3px; height: 13px; border-radius: 2px; }
+.pm-bar.none { background: var(--border); }
+.pm-item .pm-row .pm-label { max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.pm-item .pm-row .pm-cmd {
+  grid-column: 2 / 5; min-width: 0;
+  font: 11px Menlo, Consolas, "D2Coding", monospace; color: var(--fg-dim);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text;
+}
+.pm-item .pm-acts { flex: none; color: inherit; overflow: visible; display: flex; align-items: center; gap: 2px; }
+.pm-item .pm-icon {
+  border: none; background: none; color: var(--fg-dim);
+  min-width: 22px; height: 22px; padding: 0 4px; border-radius: 5px;
+  font-size: 11px; line-height: 22px; display: inline-flex; align-items: center; justify-content: center;
+}
+.pm-item .pm-icon:hover:not(:disabled) { background: var(--bg-hover-hi); color: var(--fg); }
+/* 순서 버튼은 행에 올렸을 때 또렷하게 — 키보드·터치 정렬 수단이라 숨기지는 않는다 */
+.pm-move { opacity: .35; }
+.pm-item .pm-row:hover .pm-move, .pm-item .pm-row:focus-within .pm-move { opacity: 1; }
+.pm-item .pm-row .pm-move:disabled { opacity: .15; cursor: default; }
+.pm-item .pm-icon.pm-del { color: var(--fg-dim); }
+.pm-item .pm-icon.pm-del:hover { color: var(--exited); }
 .pm-color i {
-  display: inline-block; width: 12px; height: 12px; vertical-align: middle;
+  display: inline-block; width: 12px; height: 12px;
   border-radius: 3px; border: 1px solid var(--border);
 }
 .pm-color i.none { background: repeating-linear-gradient(45deg, transparent 0 3px, var(--border) 3px 4px) !important; }
 .pm-colors { padding: 8px 8px 4px 26px; }
-.pm-row .pm-del { border-color: var(--exited); color: var(--exited); }
 .pm-empty { color: var(--fg-dim); font-size: 11px; padding: 6px 2px; }
 
 #term-row { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -841,20 +869,45 @@ button:disabled:hover { border-color: var(--border); }
   box-shadow: var(--shadow);
 }
 .pane-preset-menu.hidden { display: none; }
-/* flex: none — 항목이 많아 스크롤될 때 세로로 눌려 글자가 잘리지 않게 */
-.pane-preset-item {
-  flex: none;
-  border: none; background: none; color: var(--fg);
-  text-align: left; padding: 5px 8px; font-size: 11px; border-radius: 5px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+/* 프리셋 수정 팝업의 드롭다운 항목 미리보기 */
+.preset-preview {
+  display: flex; align-items: center; gap: 10px; margin-top: 10px;
+  padding: 6px 8px; border: 1px dashed var(--border); border-radius: 8px;
 }
-.pane-preset-item:hover { background: var(--bg-hover-hi); }
+.preset-preview .pane-preset-item { flex: 1; min-width: 0; cursor: default; background: var(--bg-panel); }
+.set-tag {
+  flex: none; font-size: 10.5px; font-weight: 500; color: var(--fg-dim);
+  border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px;
+}
+/* 그룹 제목 — 전역 / 프로젝트 전용과 개수 */
+.pane-preset-group {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 8px 3px; font-size: 10px; font-weight: 700; color: var(--fg-dim);
+  white-space: nowrap; overflow: hidden;
+}
+.pane-preset-group > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.pane-preset-group .ppg-count { font-weight: 500; font-variant-numeric: tabular-nums; }
+.pane-preset-group.divided { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 7px; }
+/* flex: none — 항목이 많아 스크롤될 때 세로로 눌려 글자가 잘리지 않게.
+   색은 왼쪽 막대로만 — 채운 배경은 상태색(주황·초록·파랑)과 구분이 안 된다 */
+.pane-preset-item {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  color: var(--fg); cursor: pointer;
+  padding: 5px 6px 5px 8px; font-size: 12px; border-radius: 5px;
+  white-space: nowrap; outline: none;
+}
+.pane-preset-item:hover, .pane-preset-item:focus-visible { background: var(--bg-hover-hi); }
 .pane-preset-item.dragging { opacity: .35; }
-/* 전역 프리셋: 파랑 배경, 목록 맨앞 고정 (구 상단 고정바 칩과 같은 구분) */
-.pane-preset-item.global { background: var(--accent-fill); }
-.pane-preset-item.global:hover { background: var(--accent-fill-hi); }
-/* 사용자 지정 색 (인라인 background) — hover 는 밝기로 표시 */
-.pane-preset-item.colored:hover { filter: brightness(1.15); }
+.ppi-bar { flex: none; width: 3px; height: 13px; border-radius: 2px; background: transparent; }
+.ppi-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 편집 아이콘은 항목에 올렸을 때만 — 평소 목록은 이름만 읽히게 */
+.ppi-edit {
+  flex: none; visibility: hidden;
+  border: none; background: none; color: var(--fg-dim);
+  padding: 0 4px; font-size: 12px; line-height: 18px; border-radius: 4px;
+}
+.pane-preset-item:hover .ppi-edit, .pane-preset-item:focus-within .ppi-edit { visibility: visible; }
+.ppi-edit:hover { color: var(--fg); background: var(--bg-hover); }
 .color-chip.none {
   display: flex; align-items: center; justify-content: center;
   background: var(--bg-hover-hi); color: var(--fg-dim); font-size: 10px;
@@ -1649,10 +1702,6 @@ body.sorting * { cursor: grabbing !important; }
 .set-group {
   display: flex; align-items: center; gap: 8px;
   margin: 18px 0 4px; font-size: 12px; font-weight: 600; color: var(--fg);
-}
-.set-tag {
-  font-size: 10.5px; font-weight: 500; color: var(--fg-dim);
-  border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px;
 }
 .set-group-help { color: var(--fg-dim); font-size: 11px; line-height: 1.5; margin: 0 0 8px; }
 .set-pane > .set-group-help:first-child { margin-top: 16px; }
