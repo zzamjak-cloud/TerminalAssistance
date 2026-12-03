@@ -16,6 +16,7 @@ Object.assign((window.I18N_DICT = window.I18N_DICT || { en: {} }).en, {
   '주간': 'Weekly',
   '{n}시간': '{n}h',
   '{name} 남은 사용량:': '{name} remaining usage:',
+  '남은 양': 'left',
   '{label} {pct}% 남음': '{label} {pct}% left',
   '리셋 {time}': 'resets {time}',
   '플랜: {plan}': 'Plan: {plan}',

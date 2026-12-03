@@ -662,25 +662,28 @@ const App = {
       return;
     }
     const label = (m) => m === 300 ? tr('5시간') : m === 10080 ? tr('주간') : tr('{n}시간', { n: Math.round(m / 60) });
-    const level = (left) => {
-      if (left <= 10) return 'crit';     // ≤ 10% 남음 : 소진 임박 (빨강)
-      if (left <= 25) return 'warn';
-      if (left <= 50) return 'mid';
-      return 'ok';                       // > 50% 남음 : 여유 (녹색)
-    };
-    // 배경·이름은 가장 적게 남은 윈도우 기준, 각 윈도우 값은 자기 수준의 색으로 칠한다.
-    // 주간(긴 윈도우)은 옅게 표시해 5시간 값과 한눈에 구분되게 한다.
-    const worstLeft = Math.min(...u.windows.map((w) => 100 - w.usedPercent));
+    // 칩에는 가장 적게 남은 윈도우 하나만 이름과 함께 보인다 — 나머지 윈도우는 툴팁.
+    // 여유가 있을 때는 중립색으로 두고, 바닥이 가까울 때만 색으로 알린다.
+    const left = (w) => Math.max(0, 100 - Math.round(w.usedPercent));
+    const worst = u.windows.reduce((a, w) => (left(w) < left(a) ? w : a));
+    const worstLeft = left(worst);
+    const level = worstLeft <= 10 ? 'crit' : worstLeft <= 25 ? 'warn' : 'ok';
     // 마지막 조회가 실패했거나 값이 오래됐으면 마지막 값을 그대로 두되 옅게 표시한다
     const stale = !!u.error || Date.now() - u.mtimeMs > USAGE_STALE_MS;
-    el.className = 'gauge ' + level(worstLeft) + (stale ? ' stale' : '');
-    el.textContent = name + ' ';
-    u.windows.forEach((w, i) => {
-      const seg = document.createElement('span');
-      seg.className = 'seg ' + level(100 - w.usedPercent) + (i > 0 ? ' seg-long' : '');
-      seg.textContent = `${label(w.windowMinutes)} ${Math.max(0, 100 - Math.round(w.usedPercent))}%`;
-      el.appendChild(seg);
-    });
+    el.className = 'gauge usage ' + level + (stale ? ' stale' : '');
+    el.textContent = '';
+    const meter = document.createElement('span');
+    meter.className = 'u-meter';
+    const fill = document.createElement('i');
+    fill.style.width = worstLeft + '%';   // 막대는 남은 양 — 쓸수록 줄어든다
+    meter.appendChild(fill);
+    const pct = document.createElement('span');
+    pct.className = 'u-pct';
+    pct.textContent = worstLeft + '%';
+    const win = document.createElement('span');
+    win.className = 'u-win';
+    win.textContent = label(worst.windowMinutes);
+    el.append(name, meter, pct, win);
     el.title = tr('{name} 남은 사용량:', { name }) + '\n' + u.windows.map((w) =>
       tr('{label} {pct}% 남음', { label: label(w.windowMinutes), pct: (100 - w.usedPercent).toFixed(1) }) +
       (w.resetsAt ? ' (' + tr('리셋 {time}', { time: new Date(w.resetsAt * 1000).toLocaleString() }) + ')' : '')
@@ -689,6 +692,16 @@ const App = {
     ).join('\n') : '') + (u.plan ? '\n' + tr('플랜: {plan}', { plan: u.plan }) : '') +
       '\n' + tr('마지막 갱신: {time}', { time: new Date(u.mtimeMs).toLocaleString() }) +
       (reason ? `\n⚠ ${reason}` : '');
+  },
+
+  // AI 사용량 칩 뒤의 "남은 양" 꼬리표 — 숫자를 사용률로 오독하지 않게 칩이 하나라도 보일 때만 붙인다
+  syncUsageHint() {
+    const hint = document.getElementById('usage-hint');
+    if (!hint) return;
+    const any = ['panel-codex', 'panel-claude', 'panel-antigravity']
+      .some((id) => { const e = document.getElementById(id); return e && !e.classList.contains('hidden'); });
+    hint.textContent = tr('남은 양');
+    hint.classList.toggle('hidden', !any);
   },
 
   // 사용량 조회 실패 이유 → 툴팁 문구 (실패가 아니면 '')
@@ -717,6 +730,7 @@ const App = {
       if (installed) u = await ta.codexUsage();
     } catch (_) { return; /* IPC 실패 — 직전 표시를 그대로 둔다 */ }
     App.renderUsageGauge('panel-codex', 'Codex', u, installed);
+    App.syncUsageHint();
   },
 
   // Claude Code 는 사용률을 로컬에 남기지 않아 Rust 쪽에서 Anthropic 사용량 API 를 조회한다.
@@ -727,6 +741,7 @@ const App = {
       if (installed) u = await ta.claudeUsage();
     } catch (_) { return; /* IPC 실패 — 직전 표시를 그대로 둔다 */ }
     App.renderUsageGauge('panel-claude', 'Claude', u, installed);
+    App.syncUsageHint();
   },
 
   // Antigravity 는 실행 중인 허브(로컬 language server)에 그룹별 잔여량을 묻는다.
@@ -738,6 +753,7 @@ const App = {
       if (installed) u = await ta.antigravityUsage();
     } catch (_) { return; /* IPC 실패 — 직전 표시를 그대로 둔다 */ }
     App.renderUsageGauge('panel-antigravity', 'Antigravity', u, installed);
+    App.syncUsageHint();
   },
 
   // ── 시스템 CPU·메모리 폴링 (상단바 표시) ──
@@ -752,11 +768,11 @@ const App = {
         return 'ok';                        // < 60% : 원활 (녹색)
       };
       const cpuEl = document.getElementById('panel-cpu');
-      cpuEl.className = 'gauge ' + level(m.cpu);
+      cpuEl.className = 'gauge sys ' + level(m.cpu);
       cpuEl.textContent = `cpu ${m.cpu}%`;
       cpuEl.title = tr('시스템 CPU 사용률 {n}%', { n: m.cpu });
       const el = document.getElementById('panel-mem');
-      el.className = 'gauge ' + level(m.pct);
+      el.className = 'gauge sys ' + level(m.pct);
       el.textContent = `mem ${m.pct}%`;
       el.title = tr('시스템 메모리 {used} / {total} GB', { used: m.usedGb, total: m.totalGb });
     } catch (_) { /* 조회 실패는 무시 */ }

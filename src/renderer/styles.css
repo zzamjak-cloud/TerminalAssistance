@@ -397,17 +397,20 @@ button:disabled:hover { border-color: var(--border); }
 .gauge.mid  { color: var(--warn); background: var(--warn-tint); }
 .gauge.warn { color: var(--caution); background: var(--caution-tint); }
 .gauge.crit { color: var(--exited); background: var(--exited-tint-hi); animation: pulse 1.2s ease-in-out infinite; }
-/* AI 사용량 게이지의 윈도우별 값 — 각자 수준 색, 사이에 구분선, 긴 윈도우(주간)는 옅게 */
-.gauge .seg + .seg {
-  margin-left: 6px;
-  padding-left: 6px;
-  border-left: 1px solid color-mix(in srgb, currentColor 40%, transparent);
-}
-.gauge .seg.ok   { color: var(--running); }
-.gauge .seg.mid  { color: var(--warn); }
-.gauge .seg.warn { color: var(--caution); }
-.gauge .seg.crit { color: var(--exited); }
-.gauge .seg-long { font-weight: 500; opacity: 0.72; }
+/* AI 사용량 칩 — 가장 적게 남은 윈도우 하나만. 여유 있을 땐 중립, 25% 이하 주황 숫자, 10% 이하 빨간 칩 */
+.gauge.usage { display: inline-flex; align-items: center; gap: 6px; border-radius: 7px; padding: 3px 9px; font-variant-numeric: tabular-nums; }
+.gauge.usage.ok, .gauge.usage.warn { color: var(--fg); background: var(--fg-tint); }
+.gauge.usage.warn .u-pct { color: var(--caution); }
+.u-meter { width: 26px; height: 4px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, currentColor 22%, transparent); }
+.u-meter > i { display: block; height: 100%; border-radius: 2px; background: var(--fg-dim); }
+.gauge.usage.warn .u-meter > i { background: var(--caution); }
+.gauge.usage.crit .u-meter > i { background: var(--exited); }
+.u-win { font-weight: 500; color: var(--fg-dim); }
+.gauge.usage.crit .u-win { color: inherit; opacity: .8; }
+#usage-hint { font-size: 11px; color: var(--fg-dim); white-space: nowrap; padding-right: 10px; margin-right: 2px; border-right: 1px solid var(--border); }
+#usage-hint.hidden { display: none; }
+/* 시스템 CPU·메모리 — 여유 있을 땐 칩 없이 옅은 글자, 부하가 오를 때만 색 칩 */
+.gauge.sys.ok { color: var(--fg-dim); background: transparent; font-weight: 600; padding-left: 4px; padding-right: 4px; }
 /* 조회 실패·오래된 값 — 마지막 값을 유지하되 옅게, 점멸은 멈춘다 */
 .gauge.stale { opacity: 0.55; animation: none; }
 /* 설치돼 있지만 사용량을 못 구한 상태 — 자리는 지키고 값만 비운다 */
