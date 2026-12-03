@@ -37,6 +37,8 @@ sha2 = "0.10"
 getrandom = "0.2"
 # 페어링 QR (SVG 문자열 — 이미지 의존성 없음)
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+# Antigravity·opencode 대화 기록(SQLite) 읽기 — 읽기 전용, Windows 에도 sqlite3 가 없어 번들로 넣는다
+rusqlite = { version = "0.32", features = ["bundled"] }
 
 # 남은 백그라운드 프로세스 종료(프로세스 그룹 신호) — unix 전용
 [target."cfg(unix)".dependencies]

@@ -497,6 +497,12 @@ pub async fn collect_resume_entries(targets: Vec<ResumeTarget>) -> Vec<ResumeEnt
         let ids = match d.agent {
             Agent::Claude => crate::claude::list_claude_sessions(key.1.clone()).await.into_iter().map(|s| s.id).collect(),
             Agent::Codex => crate::codex::list_codex_sessions(key.1.clone()).await.into_iter().map(|s| s.id).collect(),
+            Agent::Antigravity => {
+                let cwd = key.1.clone();
+                tauri::async_runtime::spawn_blocking(move || crate::agent_history::antigravity_sessions(&cwd))
+                    .await
+                    .unwrap_or_default()
+            }
             _ => Vec::new(), // 이어하기 미지원 도구
         };
         history.insert(key, ids);
@@ -649,6 +655,10 @@ mod tests {
             "claude --model opus --resume id1"
         );
         assert_eq!(build_resume_command(Agent::Codex, &[], "id2", None, "/p"), "codex resume id2");
+        assert_eq!(
+            build_resume_command(Agent::Antigravity, &["--mode".into(), "auto".into()], "id4", None, "/p"),
+            "agy --mode auto --resume id4"
+        );
         assert_eq!(
             build_resume_command(Agent::Codex, &["--yolo".to_string()], "id3", Some("/p/it's sub"), "/p"),
             "cd '/p/it'\\''s sub' && codex --yolo resume id3"

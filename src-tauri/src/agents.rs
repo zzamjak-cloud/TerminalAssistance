@@ -102,7 +102,12 @@ pub const AGENTS: &[AgentSpec] = &[
         package_markers: &[],
         title_only: &[],
         side_commands: &["acp", "remote-control", "mic-serve", "mcp", "models", "agent", "agents", "changelog", "help", "install"],
-        resume: None,
+        // 기록: ~/.gemini/antigravity-cli/conversation_summaries.db (agent_history.rs)
+        resume: Some(ResumeSpec {
+            template: "agy{flags} --resume {id}",
+            bool_flags: &["--dangerously-skip-permissions", "--sandbox"],
+            value_flags: &["--mode", "--model", "--effort", "--agent", "--project", "--add-dir"],
+        }),
     },
     // Cursor CLI: `agent` 별칭은 너무 흔한 이름이라 넣지 않는다 (오판하면 종료·업데이트가 막힌다)
     AgentSpec {
