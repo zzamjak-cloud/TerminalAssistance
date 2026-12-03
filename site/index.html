@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Terminal Assistance — AI 코딩 에이전트를 위한 멀티 프로젝트 터미널 워크스페이스</title>
-<meta name="description" content="Claude Code·Codex 같은 AI 코딩 에이전트를 여러 프로젝트에서 동시에 돌리는 사람을 위한 터미널 워크스페이스. 무엇이 돌고 무엇이 나를 기다리는지 한눈에 봅니다. macOS·Windows, 오픈소스(GPL-3.0).">
+<meta name="description" content="Claude Code·Codex·Gemini CLI 같은 AI 코딩 에이전트를 여러 프로젝트에서 동시에 돌리는 사람을 위한 터미널 워크스페이스. 무엇이 돌고 무엇이 나를 기다리는지 한눈에 봅니다. macOS·Windows, 오픈소스(GPL-3.0).">
 <meta name="theme-color" content="#0b0d12">
 <link rel="icon" type="image/png" href="assets/icon.png">
 <link rel="apple-touch-icon" href="assets/icon.png">
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Terminal Assistance">
 <meta property="og:title" content="Terminal Assistance — AI 코딩 에이전트를 위한 멀티 프로젝트 터미널 워크스페이스">
-<meta property="og:description" content="무엇이 돌고 무엇이 나를 기다리는지 한눈에. Claude Code·Codex 를 여러 프로젝트에서 동시에 돌리는 사람을 위한 오픈소스 터미널 워크스페이스.">
+<meta property="og:description" content="무엇이 돌고 무엇이 나를 기다리는지 한눈에. Claude Code·Codex·Gemini CLI 등을 여러 프로젝트에서 동시에 돌리는 사람을 위한 오픈소스 터미널 워크스페이스.">
 <meta property="og:url" content="https://zzamjak-cloud.github.io/TerminalAssistance/">
 <meta property="og:image" content="https://zzamjak-cloud.github.io/TerminalAssistance/assets/media/og.png">
 <meta property="og:image:width" content="1200">
@@ -62,7 +62,7 @@
     <div class="hero-copy">
       <p class="eyebrow"><span class="dot running" aria-hidden="true"></span><span data-i18n="hero.eyebrow">오픈소스 · macOS · Windows</span></p>
       <h1 data-i18n-html="hero.title">AI 에이전트를 여러 프로젝트에서 동시에 돌리는 사람을 위한 <em>터미널 워크스페이스</em></h1>
-      <p class="lead" data-i18n="hero.lead">Claude Code·Codex 같은 AI 코딩 에이전트를 프로젝트마다 띄워 두세요. 무엇이 돌고 있고, 무엇이 나를 기다리는지 한눈에 보입니다.</p>
+      <p class="lead" data-i18n="hero.lead">Claude Code·Codex·Gemini CLI 같은 AI 코딩 에이전트를 프로젝트마다 띄워 두세요. 무엇이 돌고 있고, 무엇이 나를 기다리는지 한눈에 보입니다.</p>
       <div class="cta">
         <a class="btn primary" id="dl-mac" data-dl="mac" href="https://github.com/zzamjak-cloud/TerminalAssistance/releases/latest" rel="noopener">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11.2l4.1-4.1 1.4 1.4L12 17l-5.5-5.5 1.4-1.4 4.1 4.1V3h2zM5 19h14v2H5z"/></svg>
@@ -170,7 +170,7 @@
           <h3 data-i18n="f4.title">여러 세션을 한 화면에 나란히</h3>
           <p data-i18n="f4.p">세션을 분할 패널로 배치해 여러 에이전트를 동시에 지켜봅니다. 앱을 다시 켜면 열려 있던 세션이 같은 경로·같은 이름으로, 분할 배치까지 그대로 복원됩니다.</p>
           <ul>
-            <li data-i18n="f4.li1">화면 내용은 복원하지 않는 대신, 그 경로의 최근 Claude/Codex 기록이 있으면 '이어서 하기' 배너로 --resume 을 한 번에 실행합니다.</li>
+            <li data-i18n="f4.li1">화면 내용은 복원하지 않는 대신, 그 경로의 최근 Claude/Codex/Antigravity/opencode 기록이 있으면 '이어서 하기' 배너로 --resume 을 한 번에 실행합니다.</li>
           </ul>
         </div>
         <figure class="f-media frame">
@@ -247,13 +247,13 @@
       <article class="card reveal">
         <div class="card-body">
           <h3><span class="ic" aria-hidden="true"></span><span data-i18n="c5.title">재시작 세션 복원</span></h3>
-          <p data-i18n="c5.p">앱을 다시 켜면 지난번 열려 있던 세션이 같은 경로·같은 이름으로 다시 열립니다. 최근 Claude/Codex 기록이 있으면 '이어서 하기' 배너로 --resume 을 실행합니다.</p>
+          <p data-i18n="c5.p">앱을 다시 켜면 지난번 열려 있던 세션이 같은 경로·같은 이름으로 다시 열립니다. 최근 Claude/Codex/Antigravity/opencode 기록이 있으면 '이어서 하기' 배너로 --resume 을 실행합니다.</p>
         </div>
       </article>
       <article class="card reveal">
         <div class="card-body">
           <h3><span class="ic" aria-hidden="true"></span><span data-i18n="c6.title">자동 업데이트</span></h3>
-          <p data-i18n="c6.p">새 버전이 릴리즈되면 앱이 알려주고 클릭 한 번으로 업데이트합니다. 재시작 후 각 탭의 Claude Code·Codex 를 같은 대화로 자동으로 이어 실행하며, 작업 중이면 끝난 뒤 설치할 수 있습니다. 크래시로 꺼진 뒤에도 같은 방식으로 복구합니다.</p>
+          <p data-i18n="c6.p">새 버전이 릴리즈되면 앱이 알려주고 클릭 한 번으로 업데이트합니다. 재시작 후 각 탭의 Claude Code·Codex·Antigravity·opencode 를 같은 대화로 자동으로 이어 실행하며(Gemini·Copilot 은 연동 훅이 대화를 알려 준 경우만), 작업 중이면 끝난 뒤 설치할 수 있습니다. 크래시로 꺼진 뒤에도 같은 방식으로 복구합니다.</p>
         </div>
       </article>
       <article class="card reveal">
@@ -266,6 +266,18 @@
         <div class="card-body">
           <h3><span class="ic" aria-hidden="true"></span><span data-i18n="c8.title">컨텍스트 경고</span></h3>
           <p data-i18n="c8.p">Claude Code·Codex 의 대화 컨텍스트가 기준(기본 Claude 200K · Codex 창의 60%) 이상이면 응답이 끝난 뒤 세션 하단에 오렌지 알림으로 /clear(Codex 는 /new)를 권합니다. 앱은 명령을 대신 입력하지 않습니다.</p>
+        </div>
+      </article>
+      <article class="card reveal">
+        <div class="card-body">
+          <h3><span class="ic" aria-hidden="true"></span><span data-i18n="c9.title">창을 닫아도 앱 상주</span></h3>
+          <p data-i18n="c9.p">창을 닫아도 앱은 메뉴 막대(Windows 는 트레이)에 남아 터미널·에이전트·폰 원격 접속이 계속 돌아갑니다. 아이콘에서 창을 다시 열거나 완전히 종료할 수 있습니다.</p>
+        </div>
+      </article>
+      <article class="card reveal">
+        <div class="card-body">
+          <h3><span class="ic" aria-hidden="true"></span><span data-i18n="c10.title">에이전트 조작</span></h3>
+          <p data-i18n="c10.p">탭 안의 에이전트가 새 탭에서 다른 에이전트를 띄우고, 프롬프트를 보내고, 끝나길 기다렸다가 결과를 받아 정리합니다. 설정 > 에이전트에서 켜면 MCP 도구와 ta 명령으로 쓸 수 있고, 기본은 꺼짐입니다.</p>
         </div>
       </article>
     </div>
@@ -295,7 +307,7 @@
       </li>
       <li class="reveal">
         <h3 data-i18n="s4.title">터미널 열기</h3>
-        <p data-i18n="s4.p">사이드바에서 프로젝트를 클릭합니다. 이미 세션이 있으면 전환하고, 없으면 새로 엽니다. 그 안에서 Claude Code 나 Codex 를 실행하세요.</p>
+        <p data-i18n="s4.p">사이드바에서 프로젝트를 클릭합니다. 이미 세션이 있으면 전환하고, 없으면 새로 엽니다. 그 안에서 Claude Code·Codex·Gemini CLI 등 원하는 에이전트를 실행하세요.</p>
       </li>
       <li class="reveal">
         <h3 data-i18n="s5.title">프리셋 등록</h3>
@@ -446,9 +458,52 @@
         <div class="d-body">
           <ul>
             <li data-i18n="m9.li1">새 버전이 릴리즈되면 앱이 알려주고, 클릭 한 번으로 업데이트합니다. 확인은 6시간마다 다시 합니다.</li>
-            <li data-i18n="m9.li2">업데이트 안내 창에 작업 중인 세션 수가 표시됩니다. '지금 업데이트'를 누르면 재시작 뒤 각 탭의 Claude Code·Codex 를 같은 대화로 자동으로 이어 실행합니다(--resume). 실행할 때 쓴 플래그도 유지됩니다.</li>
+            <li data-i18n="m9.li2">업데이트 안내 창에 작업 중인 세션 수가 표시됩니다. '지금 업데이트'를 누르면 재시작 뒤 각 탭의 Claude Code·Codex·Antigravity·opencode 를 같은 대화로 자동으로 이어 실행합니다(--resume). 실행할 때 쓴 플래그도 유지됩니다.</li>
             <li data-i18n="m9.li3">작업 중인 세션이 있으면 업데이트를 미리 받아 두었다가, 모든 세션의 작업이 끝나면 10초 카운트다운(취소 가능) 후 설치합니다.</li>
-            <li data-i18n="m9.li4">앱이 강제 종료·크래시로 꺼졌다면 다음 실행에서 탭을 복원하고 실행 중이던 Claude Code·Codex 를 자동으로 이어 실행합니다.</li>
+            <li data-i18n="m9.li4">앱이 강제 종료·크래시로 꺼졌다면 다음 실행에서 탭을 복원하고 실행 중이던 Claude Code·Codex·Antigravity·opencode 를 자동으로 이어 실행합니다.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details>
+        <summary data-i18n="m10.sum">에이전트에게 일 맡기기 (에이전트 조작)</summary>
+        <div class="d-body">
+          <ul>
+            <li data-i18n="m10.li1">설정 > 에이전트 > "에이전트 조작"을 켭니다(기본 꺼짐). 켠 뒤 새로 연 탭부터 적용됩니다.</li>
+            <li data-i18n="m10.li2">Claude Code: 설정에 표시된 등록 명령을 복사해 터미널에서 한 번 실행합니다. Codex: 같은 설정의 "Codex에 등록" 스위치를 켭니다.</li>
+            <li data-i18n="m10.li3">예를 들어 Claude Code 탭에서 "Codex한테 이 변경 리뷰를 맡겨줘 — 새 탭에서 codex 를 띄워서 결과를 받아 정리해줘"라고 하면, Claude 가 옆에 Codex 탭을 열고 리뷰를 요청한 뒤 끝나길 기다렸다가 결과를 읽어 요약합니다.</li>
+            <li data-i18n="m10.li4">팁: CLAUDE.md 에 "다른 에이전트에게 일을 맡길 때는 terminal-assistance MCP 도구로 새 탭에서 실행한다" 한 줄을 넣어 두면 짧은 요청에도 이 기능을 씁니다.</li>
+          </ul>
+          <table class="keys">
+            <tbody>
+              <tr><td><code>ta new --cmd "codex"</code></td><td data-i18n="m10.t1">새 탭을 열고 다른 에이전트를 실행합니다. 탭 id 를 돌려줍니다.</td></tr>
+              <tr><td><code>ta wait &lt;id&gt; --for ready</code></td><td data-i18n="m10.t2">그 에이전트가 입력을 받을 준비가 될 때까지 기다립니다.</td></tr>
+              <tr><td><code>ta prompt &lt;id&gt; "..."</code></td><td data-i18n="m10.t3">프롬프트를 보냅니다. 그 탭의 프롬프트 큐를 거칩니다.</td></tr>
+              <tr><td><code>ta wait &lt;id&gt;</code></td><td data-i18n="m10.t4">작업이 끝날 때까지 기다립니다.</td></tr>
+              <tr><td><code>ta result &lt;id&gt;</code></td><td data-i18n="m10.t5">마지막 응답을 가져옵니다. Claude Code·Codex·Antigravity 는 대화 기록의 원문, 나머지는 화면 내용입니다.</td></tr>
+              <tr><td><code>ta read &lt;id&gt; --lines N</code></td><td data-i18n="m10.t6">탭 화면을 읽습니다.</td></tr>
+              <tr><td><code>ta close &lt;id&gt;</code></td><td data-i18n="m10.t7">다 쓴 탭을 닫습니다.</td></tr>
+              <tr><td><code>ta list</code></td><td data-i18n="m10.t8">열린 탭 목록을 봅니다. 조작할 수 있는 탭(내가 띄운 탭)이 표시됩니다.</td></tr>
+            </tbody>
+          </table>
+          <ul>
+            <li data-i18n="m10.li5">MCP 도구: list_sessions, new_session, send_prompt, read_output, read_result, close_session, wait.</li>
+            <li data-i18n="m10.li6">안전: 에이전트는 자기가 띄운 탭(과 그 자식)만 조작할 수 있고, 탭당 살아 있는 자식 탭은 최대 8개, 깊이는 3단계까지입니다.</li>
+            <li data-i18n="m10.li7">--dangerously-skip-permissions, --yolo 같은 허가 우회 옵션이 붙은 명령은 실행을 거부합니다. 자식 에이전트의 허가 요청은 그대로 사람에게 옵니다.</li>
+            <li data-i18n="m10.li8">API 는 127.0.0.1 에서만 열리고 탭마다 다른 토큰을 씁니다.</li>
+            <li data-i18n="m10.li9">표시: 에이전트가 띄운 탭은 부모 탭 옆 분할 패널에 열리고 포커스는 부모에 남습니다. 빈 패널이 없으면 분할이 한 단계 늘어납니다(1칸 → 2열 → 2×2 → 3×2).</li>
+            <li data-i18n="m10.li10">사이드바에서는 부모 아래에 들여 쓰이고 "↳ 부모"가 붙으며, 패널 헤더의 부모 표시를 누르면 부모 탭으로 이동합니다.</li>
+            <li data-i18n="m10.li11">그 탭이 닫히면 늘렸던 분할이 되돌아갑니다(그 사이 레이아웃을 바꿨다면 그대로 둡니다).</li>
+          </ul>
+        </div>
+      </details>
+
+      <details>
+        <summary data-i18n="m11.sum">창 닫기와 트레이 상주</summary>
+        <div class="d-body">
+          <ul>
+            <li data-i18n="m11.li1">창을 닫아도 앱은 종료되지 않고 메뉴 막대(macOS) 또는 트레이(Windows)에 남습니다. 터미널·에이전트·폰 원격 접속은 계속 실행됩니다.</li>
+            <li data-i18n="m11.li2">아이콘에서 창을 다시 열거나 앱을 완전히 종료할 수 있습니다.</li>
           </ul>
         </div>
       </details>
@@ -495,6 +550,18 @@
       <details>
         <summary data-i18n="q8.q">소스에서 직접 빌드하려면?</summary>
         <div class="d-body"><p data-i18n-html="q8.a">Rust, Node.js 20+ 가 필요합니다(Windows 는 WebView2). 저장소를 클론해 <code>npm install</code> 후 <code>npm run dev</code> 또는 <code>npm run build</code> 를 실행합니다. 자세한 절차는 <a href="https://github.com/zzamjak-cloud/TerminalAssistance#readme" rel="noopener">README</a> 를 보세요.</p></div>
+      </details>
+      <details>
+        <summary data-i18n="q9.q">창을 닫으면 터미널이 꺼지나요?</summary>
+        <div class="d-body"><p data-i18n="q9.a">아니요. 창을 닫아도 앱은 메뉴 막대(Windows 는 트레이)에 남아 터미널·에이전트·폰 원격 접속이 계속 돌아갑니다. 아이콘에서 창을 다시 열거나 완전히 종료할 수 있습니다.</p></div>
+      </details>
+      <details>
+        <summary data-i18n="q10.q">어떤 AI 에이전트를 지원하나요?</summary>
+        <div class="d-body"><p data-i18n="q10.a">Claude Code, Codex, Gemini CLI, opencode, Antigravity CLI, Cursor CLI, GitHub Copilot CLI 의 실행 상태를 알아봅니다. 업데이트 뒤 이어하기는 Claude·Codex·Antigravity·opencode 가 지원되고, Gemini·Copilot 은 연동 훅이 대화를 알려 준 경우에만 됩니다. 허가 대기 감지는 Claude·Codex 가 기본이고, Gemini·Copilot·opencode 는 설정 > 에이전트에서 연동을 켜면 됩니다. Cursor·Antigravity 는 허가 대기 연동이 없습니다.</p></div>
+      </details>
+      <details>
+        <summary data-i18n="q11.q">에이전트가 내 다른 탭을 마음대로 조작할 수 있나요?</summary>
+        <div class="d-body"><p data-i18n="q11.a">아니요. 에이전트 조작은 기본 꺼짐이고, 켜도 에이전트는 자기가 띄운 탭(과 그 자식)만 조작할 수 있습니다. 허가 우회 옵션이 붙은 명령은 거부하고, API 는 127.0.0.1 에서만 탭별 토큰으로 열립니다.</p></div>
       </details>
     </div>
   </div>
