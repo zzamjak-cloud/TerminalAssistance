@@ -418,6 +418,19 @@ pub fn probe_agents(targets: &[ResumeTarget]) -> Vec<(usize, Agent, Option<Strin
         .collect()
 }
 
+/// 탭 전경 에이전트와 그 전경 프로세스 그룹의 pid 들 (판별된 에이전트 pid 가 맨 앞).
+/// TUI 가 판별된 프로세스의 부모·자식일 수 있어 같은 그룹 전체를 돌려준다
+#[cfg(unix)]
+pub fn probe_agent_pids(t: &ResumeTarget) -> Option<(Agent, Vec<u32>)> {
+    let fg = t.fg_pgid?;
+    let rows = parse_pid_pgid_comm(&run_tool(PS, &["-axo", "pid=,pgid=,comm="])?);
+    let args = run_tool(PS, &["-axo", "pid=,args="]).map(|t| parse_pid_args(&t)).unwrap_or_default();
+    let (agent, pid) = detect_agent(&rows, &args, fg, t.shell_pid)?;
+    let mut pids = vec![pid];
+    pids.extend(rows.iter().filter(|r| r.1 == fg && r.0 != pid).map(|r| r.0));
+    Some((agent, pids))
+}
+
 /// Windows 는 전경 프로세스 그룹 개념이 없어 이 PTY 가 생긴 뒤 훅이 Claude 세션을 기록한 탭만 Claude 로 본다
 #[cfg(not(unix))]
 pub fn probe_agents(targets: &[ResumeTarget]) -> Vec<(usize, Agent, Option<String>)> {

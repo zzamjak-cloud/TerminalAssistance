@@ -234,6 +234,8 @@
     agentPromptDelivered: (ticket) => invoke('agent_prompt_delivered', { ticket }),
     agentApiStatus: () => invoke('agent_api_status'),
     agentMcpRegisterCodex: (enable) => invoke('agent_mcp_register_codex', { enable }),
+    agentTree: () => invoke('agent_tree'),
+    onAgentTree: (cb) => listen('ta:agent-tree', (e) => cb(e.payload)),
     onSessionCreated: (cb) => listen('ta:session-created', (e) => cb(e.payload)),
     // 원격 제어권 변화 { id, holder: deviceId|null, deviceName, cols, rows }
     onRemoteControl: (cb) => listen('ta:remote-control', (e) => cb(e.payload)),

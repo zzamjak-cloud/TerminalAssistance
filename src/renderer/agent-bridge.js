@@ -13,6 +13,35 @@ function tailBufferLines(lineAt, total, n) {
   return out.join('\n');
 }
 
+// 에이전트가 띄운 세션을 부모 바로 아래로 모은 표시 순서. tree = { childId: parentId }.
+// 부모가 같은 목록에 없으면(다른 프로젝트·이미 닫힘) 일반 세션으로 둔다. 순환은 끊는다.
+// 반환: [{ session, depth, parent }] (parent 는 부모 세션 또는 null)
+function orderSessionsWithAgentChildren(sessions, tree) {
+  const list = sessions || [];
+  const map = tree || {};
+  const ids = new Set(list.map((s) => s.id));
+  const parentOf = (s) => (map[s.id] && map[s.id] !== s.id && ids.has(map[s.id]) ? map[s.id] : null);
+  const kids = new Map();
+  for (const s of list) {
+    const p = parentOf(s);
+    if (!p) continue;
+    if (!kids.has(p)) kids.set(p, []);
+    kids.get(p).push(s);
+  }
+  const byId = new Map(list.map((s) => [s.id, s]));
+  const out = [];
+  const seen = new Set();
+  const walk = (s, depth, parent) => {
+    if (seen.has(s.id)) return;
+    seen.add(s.id);
+    out.push({ session: s, depth, parent });
+    for (const c of kids.get(s.id) || []) walk(c, depth + 1, s);
+  };
+  for (const s of list) if (!parentOf(s)) walk(s, 0, null);
+  for (const s of list) walk(s, 0, parentOf(s) ? byId.get(parentOf(s)) : null); // 순환에 갇힌 세션도 누락 없이
+  return out;
+}
+
 const AgentBridge = {
   VIEW_WAIT_MS: 8000,
   VIEW_POLL_MS: 100,

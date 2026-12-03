@@ -1429,6 +1429,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             i18n::set_ui_language,
             agent_api::agent_api_reply,
+            agent_api::agent_tree,
             agent_api::agent_prompt_delivered,
             agent_api::agent_prompt_cancelled,
             agent_api::agent_api_status,

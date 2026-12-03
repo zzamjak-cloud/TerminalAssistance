@@ -4,6 +4,7 @@ const vm = require('vm');
 
 const SRC = path.join(__dirname, '..', '..', 'src', 'renderer', 'sidebar.js');
 // 사이드바는 워크트리 중첩 정렬(orderProjectsWithWorktrees)을 worktree.js 에서 가져다 쓴다
+const BRIDGE_SRC = path.join(__dirname, '..', '..', 'src', 'renderer', 'agent-bridge.js');
 const WORKTREE_SRC = path.join(__dirname, '..', '..', 'src', 'renderer', 'worktree.js');
 
 class FakeElement {
@@ -151,6 +152,7 @@ function loadSidebar() {
       renameSession: async (id, title) => calls.push([id, title]),
       // 워크트리 버튼 노출 판단이 쓰는 저장소 조회 — 이 테스트에서는 항상 '저장소 아님'
       repoInfo: () => Promise.resolve(null),
+      onAgentReq() {},
     },
     App: {
       state: {
@@ -167,7 +169,7 @@ function loadSidebar() {
     },
     console: { warn() {}, error() {}, log() {} },
   };
-  const source = fs.readFileSync(WORKTREE_SRC, 'utf8') + '\n' + fs.readFileSync(SRC, 'utf8');
+  const source = fs.readFileSync(WORKTREE_SRC, 'utf8') + '\n' + fs.readFileSync(BRIDGE_SRC, 'utf8') + '\n' + fs.readFileSync(SRC, 'utf8');
   const api = vm.runInNewContext(source + ';({ renderSidebar });', sandbox);
   return { api, document, calls, App: sandbox.App };
 }

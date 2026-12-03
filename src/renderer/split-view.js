@@ -474,6 +474,8 @@ Object.assign(App, {
       }
       const proj = App.state.projects.find((p) => p.id === sess.projectId);
       const branch = App.state.branches[sess.id] || '';
+      const parentId = (App.state.agentTree || {})[sess.id];
+      const parentSess = parentId && parentId !== sess.id ? App.state.sessions.find((x) => x.id === parentId) : null;
       const globals = App.state.presets.filter((p) => !p.projectId);
       const projs = App.state.presets.filter((p) => p.projectId && p.projectId === sess.projectId);
       // 내용이 같으면 재생성하지 않는다 — mousedown~click 사이 재렌더는 클릭을 씹고,
@@ -486,7 +488,7 @@ Object.assign(App, {
       const gitSig = git === undefined ? '?' : git === null ? 'none'
         : [git.hasUpstream ? 1 : 0, git.behind, git.ahead, git.fetchFailed ? 1 : 0].join(':');
       const sig = [sid, App.sessionLabel(sess), branch, (proj && proj.color) || '', Theme.state.id, switchSig,
-        gitSig, App._gitPulling === sess.cwd ? 'pulling' : '',
+        gitSig, App._gitPulling === sess.cwd ? 'pulling' : '', parentSess ? parentSess.id + ':' + parentSess.title : '',
         globals.concat(projs).map((p) => p.id + ':' + p.label + ':' + p.command + ':' + (p.color || '')).join(',')].join('|');
       // 세션 전환 드롭다운이 열려 있는 동안엔 바를 다시 만들지 않는다 — 상태 태그가 바뀔 때마다
       // 재생성되면 검색어를 치던 도중에 메뉴가 닫힌다. 닫힌 뒤 다음 렌더에서 반영된다.
@@ -523,6 +525,15 @@ Object.assign(App, {
         App.toggleSessionSwitchMenu(bar, i);
       };
       label.appendChild(nameEl);
+      if (parentSess) {
+        const parEl = document.createElement('span');
+        parEl.className = 'ppl-parent';
+        parEl.textContent = '↳ ' + parentSess.title;
+        parEl.title = tr('{name} 이(가) 띄움', { name: parentSess.title });
+        parEl.addEventListener('mousedown', (e) => e.stopPropagation()); // 제목 바 드래그와 분리
+        parEl.onclick = (e) => { e.stopPropagation(); App.activateSession(parentSess.id); };
+        label.appendChild(parEl);
+      }
       if (branch) {
         const brEl = document.createElement('span');
         brEl.className = 'ppl-branch';

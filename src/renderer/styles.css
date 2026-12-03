@@ -1842,3 +1842,14 @@ body.sorting * { cursor: grabbing !important; }
   font-size: 12px; box-shadow: var(--shadow);
 }
 .remote-control-banner button { font-size: 11px; padding: 2px 9px; }
+
+/* 에이전트가 띄운 탭 — 부모 표시 */
+.agent-parent-tag {
+  flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 10px; color: var(--fg-dim);
+}
+.ppl-parent {
+  flex: 0 1 auto; min-width: 0; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 400; color: var(--fg-dim); cursor: pointer;
+}
+.ppl-parent:hover { color: var(--fg); }

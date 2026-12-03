@@ -13,6 +13,8 @@ ta — Terminal Assistance 탭 조작 / control Terminal Assistance tabs
   ta new [--project ID] [--cmd \"...\"]       새 탭 / open a child session (JSON)
   ta prompt <id> <text...>                  프롬프트 예약 / queue a prompt
   ta read <id> [--lines N]                  화면 끝 N 줄 / last N screen lines
+  ta result <id> [--json]                   에이전트의 마지막 응답 원문 (대화 기록, 없으면 화면 200줄)
+                                            last agent answer from its transcript (falls back to screen)
   ta wait <id> [--for ready|done|agent|waiting] [--timeout S]
                                             대기 (기본 done, 1800초) / wait (exit 0 ok, 3 timeout)
                                             ready=입력 받을 준비됨(프롬프트 전에) done=보낸 프롬프트 처리 끝
@@ -122,6 +124,7 @@ pub fn run(args: Vec<String>) -> i32 {
         "new" => cmd_new(&api, rest),
         "prompt" => cmd_prompt(&api, rest),
         "read" => cmd_read(&api, rest),
+        "result" => cmd_result(&api, rest),
         "wait" => return cmd_wait(&api, rest),
         "mcp" => {
             run_mcp(Arc::new(api), std::io::stdin().lock(), Arc::new(Mutex::new(std::io::stdout())));
@@ -224,6 +227,19 @@ fn cmd_read(api: &dyn Api, args: &[String]) -> Result<(), ApiError> {
     Ok(())
 }
 
+fn cmd_result(api: &dyn Api, args: &[String]) -> Result<(), ApiError> {
+    let json_out = args.iter().any(|a| a == "--json");
+    let pos: Vec<String> = args.iter().filter(|a| *a != "--json").cloned().collect();
+    let id = need_id(&pos)?;
+    let v = api.call("GET", &format!("/v1/sessions/{id}/result"), None)?;
+    if json_out {
+        println!("{}", pretty(&v));
+    } else {
+        println!("{}", v.get("text").and_then(|t| t.as_str()).unwrap_or(""));
+    }
+    Ok(())
+}
+
 /// 서버 한 번 호출은 45초까지 — 전체 시간이 찰 때까지 다시 부른다
 fn cmd_wait(api: &dyn Api, args: &[String]) -> i32 {
     let parsed = split_flags(args, &["--for", "--timeout"]).map_err(bad_args).and_then(|(flags, pos)| {
@@ -268,6 +284,19 @@ fn cmd_wait(api: &dyn Api, args: &[String]) -> i32 {
 
 // ── MCP (newline-delimited JSON-RPC 2.0) ──
 
+/// MCP initialize 의 instructions — 위임 흐름과 지켜야 할 점을 에이전트에게 알린다
+const INSTRUCTIONS: &str = "\
+Terminal Assistance 탭 조작 — 다른 에이전트에게 일을 맡기는 흐름 / Delegating work to another agent in a new tab:
+1. new_session(command, 예: \"codex\") → 2. wait(for=\"ready\") → 3. send_prompt(text) → \
+4. wait(for=\"done\") — 결과가 pending 이면 다시 호출 / call again while pending → \
+5. read_result 로 마지막 응답 원문을 받는다 (안 되면 read_output) / read the final answer with read_result (fall back to read_output).
+- 자식 탭의 에이전트는 허가가 필요하면 사람에게 묻는다. 허가 우회 플래그는 거부된다. \
+Child agents ask a human for permissions; permission-bypass flags are refused.
+- 조작은 이 탭이 띄운 탭과 그 하위만 가능하다. You can only control tabs you spawned (and their children).
+- 여러 에이전트가 같은 폴더의 같은 파일을 동시에 고치면 충돌한다 — worktree 를 쓰거나 리뷰·조사 같은 읽기 작업을 맡겨라. \
+Avoid several agents editing the same files in the same folder at once; use worktrees or delegate read-only work (review, investigation).
+- 어느 탭(id·제목)에 맡겼는지 항상 사용자에게 알려라. Always tell the user which tab you delegated to.";
+
 const SCOPE_NOTE: &str = "조작은 이 탭이 new_session 으로 띄운 탭과 그 하위만 가능 / Only sessions opened by this session (and their children) can be controlled.";
 
 fn tools() -> Value {
@@ -300,10 +329,19 @@ fn tools() -> Value {
         },
         {
             "name": "read_output",
-            "description": format!("자식 탭 화면의 끝 N 줄 (기본 100, 최대 2000). Last N lines of the child tab's screen (default 100, max 2000). {SCOPE_NOTE}"),
+            "description": format!("자식 탭 화면의 끝 N 줄 (기본 100, 최대 2000). 응답 원문은 read_result 가 낫다. Last N lines of the child tab's screen (default 100, max 2000); prefer read_result for the agent's final answer. {SCOPE_NOTE}"),
             "inputSchema": {
                 "type": "object",
                 "properties": { "sessionId": id_prop, "lines": { "type": "integer", "minimum": 1, "maximum": 2000 } },
+                "required": ["sessionId"]
+            }
+        },
+        {
+            "name": "read_result",
+            "description": format!("자식 탭 에이전트의 마지막 응답 원문 (Claude·Codex 는 대화 기록에서, 그 밖에는 화면 끝 200줄). wait for=done 뒤에 쓴다. 응답 {{agent, source: transcript|screen, text, conversationId?}}. Final answer of the child tab's agent, read from its transcript (Claude, Codex) or the last 200 screen lines otherwise; use after wait for=done. {SCOPE_NOTE}"),
+            "inputSchema": {
+                "type": "object",
+                "properties": { "sessionId": id_prop },
                 "required": ["sessionId"]
             }
         },
@@ -366,6 +404,7 @@ fn call_tool(api: &dyn Api, name: &str, args: &Value) -> Result<Value, ()> {
             api.call("GET", &path, None)
                 .map(|v| v.get("text").and_then(|t| t.as_str()).unwrap_or("").to_string())
         }),
+        "read_result" => arg_id(args).map(|id| api.call("GET", &format!("/v1/sessions/{id}/result"), None).map(|v| pretty(&v))),
         "wait" => arg_id(args).and_then(|id| {
             let want = args.get("for").and_then(|f| f.as_str()).unwrap_or("done");
             if !matches!(want, "ready" | "agent" | "done" | "waiting") {
@@ -406,7 +445,8 @@ pub fn handle_message(api: &dyn Api, msg: &Value) -> Option<Value> {
         "initialize" => json!({
             "protocolVersion": params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "terminal-assistance", "version": env!("CARGO_PKG_VERSION") }
+            "serverInfo": { "name": "terminal-assistance", "version": env!("CARGO_PKG_VERSION") },
+            "instructions": INSTRUCTIONS
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
@@ -498,12 +538,32 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_는_다섯_도구() {
+    fn initialize_에_위임_안내가_있다() {
+        let api = fake(Ok(json!({})));
+        let r = handle_message(&api, &json!({"jsonrpc":"2.0","id":1,"method":"initialize"})).unwrap();
+        let ins = r["result"]["instructions"].as_str().unwrap();
+        for key in ["new_session", "wait(for=\"ready\")", "send_prompt", "wait(for=\"done\")", "read_result", "read_output", "worktree", "bypass", "which tab"] {
+            assert!(ins.contains(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn read_result_도구와_cli() {
+        let api = fake(Ok(json!({"agent":"codex","source":"transcript","text":"끝","conversationId":"c"})));
+        let r = handle_message(&api, &json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"read_result","arguments":{"sessionId":"ab12"}}})).unwrap();
+        assert_eq!(api.calls(), ["GET /v1/sessions/ab12/result"]);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("\"source\": \"transcript\""));
+        assert!(cmd_result(&api, &["ab12".into(), "--json".into()]).is_ok());
+        assert!(cmd_result(&api, &["--json".into()]).is_err());
+    }
+
+    #[test]
+    fn tools_list_는_여섯_도구() {
         let api = fake(Ok(json!({})));
         let r = handle_message(&api, &json!({"jsonrpc":"2.0","id":"a","method":"tools/list"})).unwrap();
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["list_sessions", "new_session", "send_prompt", "read_output", "wait"]);
-        let wait = &r["result"]["tools"][4];
+        assert_eq!(names, ["list_sessions", "new_session", "send_prompt", "read_output", "read_result", "wait"]);
+        let wait = &r["result"]["tools"][5];
         assert!(wait["description"].as_str().unwrap().contains("call wait again"));
         assert_eq!(wait["inputSchema"]["properties"]["timeoutSec"]["maximum"], 45);
     }

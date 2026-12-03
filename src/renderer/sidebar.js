@@ -244,15 +244,25 @@ function renderSidebar() {
   list.textContent = '';
   const { projects, sessions, activeId } = App.state;
 
-  const sessionRow = (s) => {
+  // 에이전트가 띄운 세션은 부모 아래에 들여 쓴다 — 같은 프로젝트 그룹 안에서만
+  const orderedRows = (list) => orderSessionsWithAgentChildren(list, App.state.agentTree);
+  const sessionRow = (s, depth = 0, parent = null) => {
     const row = document.createElement('div');
-    row.className = sessionRowClass(s, activeId);
+    row.className = sessionRowClass(s, activeId) + (depth ? ' agent-child' : '');
+    if (depth) row.style.marginLeft = (depth * 12) + 'px';
     row.dataset.sid = s.id; // 상태 전이 시 증분 갱신용
     row.dataset.status = s.status;
     const t = document.createElement('span');
     t.className = 'session-title';
     t.textContent = s.title;
     row.appendChild(t);
+    if (parent) {
+      const b = document.createElement('span');
+      b.className = 'agent-parent-tag';
+      b.textContent = '↳ ' + parent.title;
+      b.title = tr('{name} 이(가) 띄움', { name: parent.title });
+      row.appendChild(b);
+    }
     // 재시작으로 되살린 세션은 아직 아무것도 돌지 않았음을 알린다 (첫 입력·실행 시 사라짐)
     if (App._restoredSessions && App._restoredSessions.has(s.id)) {
       const r = document.createElement('span');
@@ -359,7 +369,7 @@ function renderSidebar() {
     row.title = tr('홈 디렉토리에서 여는 일반 터미널');
     box.appendChild(row);
     if (!folded) {
-      for (const s of orphans) box.appendChild(sessionRow(s));
+      for (const o of orderedRows(orphans)) box.appendChild(sessionRow(o.session, o.depth, o.parent));
     }
     list.appendChild(box);
   }
@@ -481,7 +491,7 @@ function renderSidebar() {
     box.appendChild(row);
 
     if (!folded) {
-      for (const s of mySessions) box.appendChild(sessionRow(s));
+      for (const o of orderedRows(mySessions)) box.appendChild(sessionRow(o.session, o.depth, o.parent));
     }
     list.appendChild(box);
   }

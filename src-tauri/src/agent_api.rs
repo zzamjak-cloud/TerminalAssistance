@@ -25,6 +25,8 @@ const MAX_CHILDREN: usize = 8; // 탭 하나가 동시에 살려 둘 수 있는 
 const MAX_DEPTH: u32 = 3; // 사용자 탭 = 0
 const MAX_COMMAND_CHARS: usize = 4000;
 const MAX_PROMPT_BYTES: usize = 64 * 1024;
+const MAX_RESULT_BYTES: usize = 256 * 1024;
+const RESULT_SCREEN_LINES: u32 = 200;
 const MAX_WAIT_SECS: u64 = 45; // MCP 도구 시간 제한(60초) 안쪽
 const RUN_TIMEOUT: Duration = Duration::from_secs(15);
 const UI_TIMEOUT: Duration = Duration::from_secs(5);
@@ -360,6 +362,14 @@ fn note_status(id: &str, status: Status) {
 }
 
 fn forget(id: &str) {
+    crate::context::forget_rollout(id);
+    if forget_inner(id) {
+        emit_tree();
+    }
+}
+
+/// 돌려주는 값 = 부모-자식 관계가 바뀌었는가
+fn forget_inner(id: &str) -> bool {
     let mut st = plock(inner());
     st.status.remove(id);
     st.depth.remove(id);
@@ -372,6 +382,7 @@ fn forget(id: &str) {
     // 중간 탭이 닫혀도 조상이 손자 탭을 계속 조작할 수 있게 자식들을 한 단계 위로 붙인다
     let up = st.parent.remove(id);
     let kids: Vec<String> = st.parent.iter().filter(|(_, p)| *p == id).map(|(c, _)| c.clone()).collect();
+    let changed = up.is_some() || !kids.is_empty();
     for k in kids {
         match &up {
             Some(p) => {
@@ -381,6 +392,28 @@ fn forget(id: &str) {
                 st.parent.remove(&k);
             }
         }
+    }
+    changed
+}
+
+/// 살아 있는 탭끼리의 자식 → 부모 관계 (화면 사이드바 들여쓰기용)
+fn live_tree(parent: &HashMap<String, String>, live: &HashSet<String>) -> HashMap<String, String> {
+    parent
+        .iter()
+        .filter(|(c, p)| live.contains(*c) && live.contains(*p))
+        .map(|(c, p)| (c.clone(), p.clone()))
+        .collect()
+}
+
+fn current_tree(app: &AppHandle) -> HashMap<String, String> {
+    // PtyManager 잠금을 inner 잠금 밖에서 먼저 잡는다
+    let live = app.state::<PtyManager>().live_ids();
+    live_tree(&plock(inner()).parent, &live)
+}
+
+fn emit_tree() {
+    if let Some(app) = APP.get() {
+        let _ = app.emit("ta:agent-tree", current_tree(app));
     }
 }
 
@@ -411,6 +444,7 @@ fn router() -> Router {
         .route("/v1/sessions", get(list_sessions).post(create_session))
         .route("/v1/sessions/{id}/prompt", post(send_prompt))
         .route("/v1/sessions/{id}/output", get(read_output))
+        .route("/v1/sessions/{id}/result", get(read_result))
         .route("/v1/sessions/{id}/wait", get(wait_session))
 }
 
@@ -622,6 +656,7 @@ async fn create_session(headers: HeaderMap, body: Bytes) -> ApiResult {
     })
     .await
     .map_err(|e| ApiErr::new(StatusCode::INTERNAL_SERVER_ERROR, "create_failed", e.to_string()))??;
+    emit_tree();
     let mut out = serde_json::to_value(&info).unwrap_or_else(|_| json!({ "id": info.id }));
     out["parent"] = json!(caller);
     // 명령이 없어도 화면에 알린다 — 부모 탭 옆 분할 패널에 띄우는 것은 화면이 한다.
@@ -670,11 +705,68 @@ async fn read_output(Path(id): Path<String>, headers: HeaderMap, RawQuery(q): Ra
     check_target(&caller, &id)?;
     let lines = query_param(q.as_deref(), "lines").and_then(|v| v.parse::<u32>().ok()).unwrap_or(100).clamp(1, 2000);
     let v = ask_ui("output", &id, json!({ "lines": lines }), UI_TIMEOUT).await?;
-    let text = match &v {
+    Ok(Json(json!({ "text": ui_text(&v) })))
+}
+
+fn ui_text(v: &Value) -> String {
+    match v {
         Value::String(s) => s.clone(),
         _ => v.get("text").and_then(|t| t.as_str()).unwrap_or("").to_string(),
-    };
-    Ok(Json(json!({ "text": text })))
+    }
+}
+
+/// 끝부분 max 바이트만 남긴다 (글자 경계 유지, 잘렸으면 앞에 "…")
+fn cap_tail(s: String, max: usize) -> String {
+    if s.len() <= max {
+        return s;
+    }
+    let mut start = s.len() - max;
+    while !s.is_char_boundary(start) {
+        start += 1;
+    }
+    format!("…{}", &s[start..])
+}
+
+/// 앞 half + "\n…\n" + 끝 half 바이트 (글자 경계 유지). 응답 원문은 결론이 앞에도 뒤에도 올 수 있다
+fn cap_head_tail(s: String, max: usize) -> String {
+    if s.len() <= max {
+        return s;
+    }
+    let half = max / 2;
+    let mut head = half;
+    while !s.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = s.len() - half;
+    while !s.is_char_boundary(tail) {
+        tail += 1;
+    }
+    format!("{}\n…\n{}", &s[..head], &s[tail..])
+}
+
+/// 대상 탭 에이전트의 마지막 응답 원문 — 대화 기록에서 읽고, 못 읽으면 화면 끝 200줄
+async fn read_result(Path(id): Path<String>, headers: HeaderMap) -> ApiResult {
+    let caller = authorize(&headers)?;
+    check_target(&caller, &id)?;
+    let app = app()?.clone();
+    let tid = id.clone();
+    let (agent, answer) = tauri::async_runtime::spawn_blocking(move || {
+        app.state::<PtyManager>().target(&tid).map(crate::context::last_answer)
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or((None, None));
+    if let Some((text, conv)) = answer {
+        return Ok(Json(json!({
+            "agent": agent,
+            "source": "transcript",
+            "text": cap_head_tail(text, MAX_RESULT_BYTES),
+            "conversationId": conv,
+        })));
+    }
+    let v = ask_ui("output", &id, json!({ "lines": RESULT_SCREEN_LINES }), UI_TIMEOUT).await?;
+    Ok(Json(json!({ "agent": agent, "source": "screen", "text": cap_tail(ui_text(&v), MAX_RESULT_BYTES) })))
 }
 
 async fn wait_session(Path(id): Path<String>, headers: HeaderMap, RawQuery(q): RawQuery) -> ApiResult {
@@ -729,6 +821,12 @@ async fn wait_session(Path(id): Path<String>, headers: HeaderMap, RawQuery(q): R
 }
 
 // ── 화면 ↔ 백엔드 커맨드 ──
+
+/// 살아 있는 탭의 자식 → 부모. 바뀔 때마다 `ta:agent-tree` 이벤트로도 같은 모양을 보낸다
+#[tauri::command]
+pub fn agent_tree(app: AppHandle) -> HashMap<String, String> {
+    current_tree(&app)
+}
 
 #[tauri::command]
 pub fn agent_api_reply(req_id: String, ok: bool, value: Option<Value>, error: Option<String>) {
@@ -1029,6 +1127,26 @@ mod tests {
         assert_eq!(query_param(Some("for=done&timeout=30"), "timeout"), Some("30"));
         assert_eq!(query_param(Some("for=done"), "lines"), None);
         assert_eq!(query_param(None, "for"), None);
+    }
+
+    #[test]
+    fn 트리는_살아_있는_탭만_자식_부모_객체로() {
+        let parent = tree(&[("c1", "p"), ("c2", "p"), ("c3", "dead"), ("dead2", "p")]);
+        let live: HashSet<String> = ["p", "c1", "c2", "c3"].iter().map(|s| s.to_string()).collect();
+        let v = serde_json::to_value(live_tree(&parent, &live)).unwrap();
+        assert_eq!(v, json!({ "c1": "p", "c2": "p" }));
+    }
+
+    #[test]
+    fn 결과는_끝부분만_남긴다() {
+        assert_eq!(cap_tail("abc".into(), 3), "abc");
+        assert_eq!(cap_tail("abcdef".into(), 3), "…def");
+        // 다중 바이트 글자 중간에서 자르지 않는다
+        assert_eq!(cap_tail("가나다".into(), 4), "…다");
+        assert_eq!(cap_head_tail("abcdef".into(), 6), "abcdef");
+        assert_eq!(cap_head_tail("abcdefgh".into(), 4), "ab\n…\ngh");
+        // "가나다라" 각 3바이트: 앞 3바이트·끝 3바이트
+        assert_eq!(cap_head_tail("가나다라".into(), 7), "가\n…\n라");
     }
 
     #[test]

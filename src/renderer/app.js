@@ -20,6 +20,7 @@ const App = {
     },
     sessions: [],   // { id, projectId, title, status, cwd }
     activeId: null,
+    agentTree: {},  // { 자식 세션 id: 부모 세션 id } — 에이전트가 띄운 탭
     platform: '',   // 백엔드가 알려주는 OS (windows | macos | linux)
     branches: {},   // sessionId → git 브랜치명 (헤더 표시용, 2초 폴링)
     gitRemote: {},  // cwd → { branch, hasUpstream, behind, ahead, fetchFailed } | null(=git 저장소 아님)
@@ -63,6 +64,16 @@ const App = {
       if (booted) TerminalView.setRemoteControl(p);
       else controlDuringBoot.push(p);
     });
+    // 에이전트 부모 관계 — 구독을 먼저 걸고 현재 값을 읽는다(사이에 온 이벤트를 놓치지 않게).
+    // 이벤트가 이미 왔으면 그 값이 더 새롭다. 렌더는 부팅 뒤부터 (부팅 중엔 값만 갱신)
+    let treeEventSeen = false;
+    await ta.onAgentTree((tree) => {
+      treeEventSeen = true;
+      App.state.agentTree = tree || {};
+      if (booted) { renderSidebar(); if (App.renderPanePresets) App.renderPanePresets(); }
+    });
+    const initialTree = await ta.agentTree().catch(() => ({})) || {};
+    if (!treeEventSeen) App.state.agentTree = initialTree;
     const st = await ta.getState();
     Object.assign(App.state, {
       projects: st.projects, presets: st.presets, recipes: st.recipes || [], settings: st.settings, sessions: st.sessions,
