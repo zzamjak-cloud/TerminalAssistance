@@ -52,25 +52,58 @@ id, 표시 이름, 실행 명령 감지 패턴, 이어하기 인자(--resume 등
 - 이후 Gemini CLI·opencode·Cursor CLI 등을 하나씩 추가. 추가 전 각 도구 문서에서 훅·알림 지원을 확인하고,
   화면 문구 감지만 가능한 도구는 설정에 "추정" 표시.
 
-### 3단계 — 별도 세션 프로세스 (2~4주)
+### 3단계 — 별도 세션 프로세스 (보류)
 
-- `ta-sessiond`(같은 저장소 Rust 바이너리, Tauri sidecar)가 PTY·스크롤백 버퍼·상태 판정·훅 읽기·원격 서버를 맡는다.
-- 데스크톱 앱은 화면 클라이언트: 로컬 소켓(macOS Unix 소켓, Windows named pipe)으로 붙고, 붙을 때 스크롤백을 받아 xterm에 다시 그린다.
-- 원격 서버가 세션 프로세스로 옮겨지므로 **앱 화면을 꺼도 폰 원격이 동작**한다.
-- 앱 업데이트는 화면만 교체 → 에이전트가 끊기지 않는다.
-- 세션 프로세스 자체 업데이트: 앱↔세션 프로세스 버전 협상, 바쁜 에이전트가 없을 때만 재시작,
-  그래도 끊기면 기존 `--resume` 이어하기로 복구.
-- 종료 의미 재정의: '앱 종료'(화면만) / '모든 세션 끝내기'(세션 프로세스까지) / 탭 닫기 / '닫을 때 백그라운드 프로세스도 종료' 설정.
-- 배포: sidecar 서명·공증(macOS), universal·Windows 빌드, updater 포함 — `release.yml` 수정.
-- 옮기는 코드: `pty.rs`(1.6k줄), `remote/*`(3k줄), `hooks.rs`, 상태 스레드. Tauri 명령은 소켓 요청으로 바뀐다.
+보류 (2026-12-04). 1단계(창을 닫아도 상주)와 업데이트 후 `--resume` 이어하기로 일상 사용은 충분하다.
+남는 이득(앱 업데이트·비정상 종료에도 실행 중 작업이 끊기지 않음)에 비해 비용(2~4주, Windows 업데이트 시
+실행 파일 잠금, sidecar 서명·공증)이 크다. 끊김이 실제로 불편해지면 다시 검토한다.
+재검토 시 메모: Windows 는 세션 프로세스를 버전별 사본 위치에서 실행해 설치 파일 잠금을 피하고,
+배포 전 0.29.x → 새 버전 실제 업데이트를 두 OS 에서 시험한다.
 
 ### 4단계 — 에이전트가 앱을 조작 (1~2주)
 
-- MCP 서버(Claude Code·Codex가 도구로 바로 호출)와 `ta` CLI를 함께 제공.
-- 도구: 세션 목록, 새 세션(프로젝트·에이전트·프롬프트), 입력 보내기, 출력 읽기(꼬리 N줄), 상태 대기(done·waiting·idle), 프리셋 실행.
-- 인증: 세션마다 PTY 환경변수로 토큰 주입(`TA_SESSION_ID`, `TA_TOKEN`). 기본 꺼짐, 설정에서 켠다.
-- **허가 우회 금지**: 허가 대기 중인 세션에는 다른 에이전트의 입력을 거부한다(앱이 승인·거부 키를 대신 보내지 않는다는 원칙 유지).
-- 폭주 방지: 에이전트당 새 세션 수·깊이 상한, 사용자가 언제든 중지.
+설정 '에이전트 > 에이전트 조작'(기본 꺼짐)을 켜면 동작한다. 켠 뒤 새로 연 탭부터 쓸 수 있다.
+
+**로컬 API** (`src-tauri/src/agent_api.rs`)
+- 127.0.0.1 임의 포트의 HTTP 서버(axum, 폰 원격과 별개). 앱 실행마다 비밀값을 새로 만든다.
+- 탭(PTY)마다 환경변수 주입: `TA_API`(주소), `TA_TOKEN`(탭 id 와 비밀값으로 만든 토큰), `TA_SESSION_ID`(기존),
+  `PATH` 앞에 `~/.terminal-assistance/bin`(`ta` 실행 래퍼).
+- 인증: `Authorization: Bearer <탭id>.<토큰>` → 호출한 탭을 안다. `Origin` 헤더가 있는 요청(브라우저)과
+  Host 가 127.0.0.1 이 아닌 요청은 거부한다(DNS rebinding 방지).
+- **조작 범위**: 목록은 모든 탭을 보이되, 프롬프트·출력 읽기·대기는 **호출 탭이 띄운 탭과 그 하위 탭만** 허용한다
+  (사용자가 연 탭은 건드릴 수 없다 — 프롬프트 주입된 에이전트가 권한 우회 모드 탭을 조종하는 것을 막는다).
+- `GET /v1/sessions` — 탭 목록 {id, title, projectId, cwd, status, parent, mine(조작 가능), self}
+- `POST /v1/sessions` {projectId?, command?} — 새 탭(기본: 호출 탭과 같은 프로젝트). command 는 화면이 프리셋과
+  같은 방식(명령과 Enter 를 간격을 두고)으로 실행한다. 부모-자식 관계를 기록한다.
+  상한: 탭당 살아 있는 자식 8, 깊이 3, 전체 세션 상한(원격과 같음).
+- `POST /v1/sessions/{id}/prompt` {text} → {ticket}
+  - 대상 탭 전경에 **에이전트가 있을 때만** 받는다(훅 상태 또는 전경 프로세스 판별). 셸이 앞이면 409 `no_agent` —
+    셸 명령으로 실행되는 사고를 막는다.
+  - 화면 예약 큐로 넘긴다: 쉬는 탭이면 바로 전송, 작업 중·허가 대기면 예약(끝나면 전송). 전달 확인·재시도는
+    기존 예약 큐 규칙 그대로. 화면이 전달을 마치면 ticket 을 백엔드에 알린다. 화면이 응답하지 않으면 503.
+- `GET /v1/sessions/{id}/output?lines=N` — **화면(xterm)에 그려진 버퍼**의 끝 N 줄. 원시 스크롤백은 TUI 의 커서 이동·
+  다시 그리기로 읽을 수 없어서 쓰지 않는다.
+- `GET /v1/sessions/{id}/wait?for=agent|done|waiting&timeout=초` — 한 번에 최대 45초(MCP 도구 시간 제한 안쪽).
+  아직이면 {status:"pending"} 을 돌려주고 호출 측이 다시 부른다(CLI 는 내부에서 반복).
+  - agent: 전경에 에이전트가 뜰 때까지 (새 탭에서 codex 실행 직후 등).
+  - done: 이 탭에 보낸 프롬프트가 모두 전달됐고, **마지막 전달 이후에** 쉬는 상태(done·idle)로 바뀐 경우만.
+    API 로 프롬프트를 보낸 적이 없으면 현재 쉬는 상태도 인정.
+  - waiting: 허가 대기.
+- **허가 우회 금지**: 승인·거부 키를 보내는 API 는 없다. 원시 키 입력 API 도 두지 않는다(예약 큐만).
+- 화면 요청·응답 통로: 백엔드가 `ta:agent-req {reqId, kind, ...}` 이벤트를 보내고 화면이 `agent_api_reply(reqId, value)`로
+  답한다(prompt 접수·output 읽기·명령 실행). 화면이 숨어 있어도 웹뷰는 돈다(1단계 확인).
+
+**`ta` CLI · MCP** — 별도 바이너리 없이 앱 실행 파일이 `ta` 인자로 실행되면 Tauri 를 띄우지 않고 CLI 로 동작한다
+(sidecar 서명 문제 회피). `~/.terminal-assistance/bin/ta`(Windows `ta.cmd`)가 앱 실행 파일을 부른다.
+Windows 릴리즈 빌드는 GUI 서브시스템이라 콘솔 출력은 `AttachConsole(ATTACH_PARENT_PROCESS)` 가 필요하다(MCP 의 파이프
+입출력은 상속된다). Windows 동작은 실기기 확인 전까지 '미확인'으로 둔다.
+- `ta list` · `ta new [--project ID] [--cmd "..."]` · `ta prompt <id> <text>` · `ta read <id> [--lines N]` ·
+  `ta wait <id> [--for done] [--timeout S]` · `ta mcp`(MCP stdio 서버, 같은 기능을 도구로 노출)
+- 설정 화면에 Claude Code·Codex 등록 명령을 복사 버튼으로 보여 준다
+  (`claude mcp add --scope user terminal-assistance -- ~/.terminal-assistance/bin/ta mcp` 등).
+
+**완료 조건**: Claude Code 탭에서 MCP 로 새 탭을 띄워 codex 실행 → 프롬프트 전달 → 완료 대기 → 출력 읽기까지
+실앱에서 확인. 허가 대기 탭에 보낸 프롬프트는 예약으로만 들어가는지 확인.
 
 ### 5단계 — 에이전트끼리 일 나누기 (1~2주)
 
