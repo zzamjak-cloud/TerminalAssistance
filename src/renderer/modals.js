@@ -580,61 +580,88 @@ Object.assign(App, {
         <span class="theme-swatch" style="background:${p.bg}"><i class="theme-dot" style="background:${p.accent}"></i></span>
         <span class="theme-chip-name">${escapeHtml(p.name)}</span>
       </button>`).join('');
+    // 한 줄 = 왼쪽 제목·설명, 오른쪽 컨트롤. 체크박스는 오른쪽 스위치로 통일한다
+    const help = (t) => (t ? `<span class="set-help">${t}</span>` : '');
+    const row = (title, hint, ctl, cls = '') =>
+      `<div class="set-row${cls}"><div class="set-text"><span class="set-title">${title}</span>${help(hint)}</div><div class="set-ctl">${ctl}</div></div>`;
+    const toggle = (id, on, title, hint) =>
+      `<label class="set-row toggle" for="${id}"><span class="set-text"><span class="set-title">${title}</span>${help(hint)}</span><input type="checkbox" class="switch" id="${id}"${on ? ' checked' : ''}></label>`;
+    const group = (title, tag, hint) =>
+      `<div class="set-group"><span>${title}</span>${tag ? `<span class="set-tag">${tag}</span>` : ''}</div>${hint ? `<div class="set-group-help">${hint}</div>` : ''}`;
+    const tabs = [['general', tr('일반')], ['look', tr('모양')], ['agent', tr('에이전트')], ['remote', tr('모바일 원격')]];
+    const tab = tabs.some(([k]) => k === App._settingsTab) ? App._settingsTab : 'general';
     App.modal(`
-      <h3>${tr('설정')}</h3>
-      <label>언어 / Language</label>
-      <select id="m-lang">
-        <option value="ko"${I18N.lang === 'ko' ? ' selected' : ''}>한국어</option>
-        <option value="en"${I18N.lang === 'en' ? ' selected' : ''}>English</option>
-      </select>
-      <div class="form-help">${tr('변경하면 화면을 다시 불러옵니다. 열린 터미널은 유지됩니다.')}</div>
-      <label>${tr('테마')}</label>
-      <div class="theme-grid" id="m-theme-grid">${themeChips}</div>
-      <label>${tr('직접 지정 (배경 / 강조색)')}</label>
-      <div class="theme-custom">
-        <input type="color" id="m-theme-bg-pick" value="${Theme.state.bg}" title="${tr('배경색')}">
-        <input type="text" id="m-theme-bg" class="hex" value="${Theme.state.bg}" placeholder="#14161c" spellcheck="false">
-        <input type="color" id="m-theme-accent-pick" value="${Theme.state.accent}" title="${tr('강조색')}">
-        <input type="text" id="m-theme-accent" class="hex" value="${Theme.state.accent}" placeholder="#2e6cd6" spellcheck="false">
-        <button id="m-theme-apply">${tr('적용')}</button>
+      <div class="set-head"><h3>${tr('설정')}</h3></div>
+      <div class="set-layout">
+        <nav class="set-nav" role="tablist">${tabs.map(([k, label]) =>
+          `<button type="button" role="tab" data-tab="${k}"${k === tab ? ' class="active" aria-selected="true"' : ''}>${label}</button>`).join('')}</nav>
+        <div class="set-body">
+          <section class="set-pane" data-pane="general"${tab === 'general' ? '' : ' hidden'}>
+            ${group(tr('언어와 셸'))}
+            ${row('언어 / Language', tr('변경하면 화면을 다시 불러옵니다. 열린 터미널은 유지됩니다.'), `<select id="m-lang">
+              <option value="ko"${I18N.lang === 'ko' ? ' selected' : ''}>한국어</option>
+              <option value="en"${I18N.lang === 'en' ? ' selected' : ''}>English</option></select>`)}
+            ${row(tr('셸'), tr('설치된 셸만 표시됩니다. 새로 만드는 세션부터 적용됩니다.'), `<select id="m-shell">${shellOptions}</select>`)}
+            ${group(tr('알림'))}
+            ${toggle('m-notify', st.notifyOnDone, tr('비활성 세션 작업 완료 시 알림'))}
+            ${toggle('m-notify-wait', st.notifyOnWaiting, tr('비활성 세션 허가 대기 시 알림'))}
+            ${group(tr('하단 입력창'))}
+            ${toggle('m-show-prompt-input', st.showPromptInput !== false, tr('하단 프롬프트 입력창 사용'), tr('기본적으로 숨깁니다. 사용하지 않으면 Cmd/Ctrl+J 커서 전환도 비활성화됩니다.'))}
+          </section>
+          <section class="set-pane" data-pane="look"${tab === 'look' ? '' : ' hidden'}>
+            ${group(tr('테마'), tr('바로 저장'), tr('배경 밝기로 라이트/다크를 판별해 글자·상태·프로젝트 색을 자동 보정합니다.'))}
+            <div class="theme-grid" id="m-theme-grid">${themeChips}</div>
+            <div class="set-sub">${tr('직접 지정 (배경 / 강조색)')}</div>
+            <div class="theme-custom">
+              <input type="color" id="m-theme-bg-pick" value="${Theme.state.bg}" title="${tr('배경색')}">
+              <input type="text" id="m-theme-bg" class="hex" value="${Theme.state.bg}" placeholder="#14161c" spellcheck="false">
+              <input type="color" id="m-theme-accent-pick" value="${Theme.state.accent}" title="${tr('강조색')}">
+              <input type="text" id="m-theme-accent" class="hex" value="${Theme.state.accent}" placeholder="#2e6cd6" spellcheck="false">
+              <button id="m-theme-apply">${tr('적용')}</button>
+            </div>
+            ${group(tr('터미널 글꼴'), tr('미리 보기'), tr('조절하면 바로 보이고, 저장해야 남습니다.'))}
+            <div class="font-row">
+              <select id="m-font-family">${fontOptions}</select>
+              <input type="number" id="m-font" min="9" max="24" value="${st.fontSize}" title="${tr('글꼴 크기')}" aria-label="${tr('글꼴 크기')}">
+              <button type="button" id="m-font-pick" title="${tr('시스템 글꼴 폴더에서 파일 선택')}">${tr('파일에서 선택…')}</button>
+            </div>
+            <div class="set-help block">${tr('자동 감지된 코딩 글꼴입니다. 지정 글꼴이 못 그리는 문자는 기본 글꼴로 대체됩니다.')}</div>
+            <div class="range-row"><span>${tr('줄 간격')}</span><input type="range" id="m-line-height" min="1" max="2" step="0.05" value="${Number(st.lineHeight) || 1}"><span id="m-line-height-v"></span></div>
+            <div class="range-row"><span>${tr('자간')}</span><input type="range" id="m-letter-spacing" min="0" max="4" step="0.5" value="${Number(st.letterSpacing) || 0}"><span id="m-letter-spacing-v"></span></div>
+            <div class="range-row"><span>${tr('최소 대비')}</span><input type="range" id="m-min-contrast" min="1" max="7" step="0.5" value="${Number(st.minContrast) || 1}"><span id="m-min-contrast-v"></span></div>
+            <div class="set-help block">${tr('최소 대비는 Claude/Codex 가 즐겨 쓰는 흐린 회색·dim 출력이 배경에 묻힐 때 글자색만 배경 대비 기준까지 자동으로 끌어올립니다 (1 = 끔, 4.5 = WCAG AA).')}</div>
+          </section>
+          <section class="set-pane" data-pane="agent"${tab === 'agent' ? '' : ' hidden'}>
+            ${group(tr('허가 대기 감지'), '', tr('AI 도구 설정 파일에 연동을 병합합니다. 원본은 백업합니다.'))}
+            ${toggle('m-hook-claude', hooks.claude, tr('Claude Code 훅'), '~/.claude/settings.json')}
+            ${toggle('m-hook-codex', hooks.codex, tr('Codex 알림'), '~/.codex/config.toml')}
+            ${group(tr('컨텍스트 경고'), '', tr('에이전트가 응답을 마쳤을 때 대화가 길면 터미널 하단에 알립니다. 입력은 자동으로 보내지 않습니다.'))}
+            ${row(tr('Claude Code 경고 기준'), tr('K 토큰 · 0 = 끔'), `<input type="number" id="m-ctx-claude" min="0" max="10000" value="${Number(st.contextWarnClaudeK ?? 200)}">`, ' compact')}
+            ${row(tr('Codex 경고 기준'), tr('컨텍스트 창 대비 % · 0 = 끔'), `<input type="number" id="m-ctx-codex" min="0" max="100" value="${Number(st.contextWarnCodexPct ?? 60)}">`, ' compact')}
+            ${group(tr('세션 실행'))}
+            ${toggle('m-claude-classic', st.claudeClassicRenderer !== false, tr('Claude Code 클래식 렌더러'), tr('대화를 터미널 스크롤백에 남겨 PC 스크롤·드래그 선택과 폰 스와이프가 매끄럽습니다. 끄면 Claude Code 기본 전체 화면 모드로 실행됩니다. 새 세션부터 적용됩니다.'))}
+            ${toggle('m-kill-bg', st.killBackgroundOnClose !== false, tr('닫을 때 백그라운드 프로세스도 종료'), tr("탭·앱을 닫을 때 그 세션이 띄운 서버·백그라운드 작업을 함께 끝냅니다. 끄면 남은 것을 사이드바 아래 '백그라운드'에서 볼 수 있습니다. (macOS·Linux)"))}
+          </section>
+          <section class="set-pane" data-pane="remote" id="m-remote"${tab === 'remote' ? '' : ' hidden'}>
+            <div class="set-group-help">${tr('원격 설정은 이 탭의 적용 버튼으로 바로 반영됩니다. 아래 저장 버튼과 별개입니다.')}</div>
+            <div id="m-remote-body"><div class="form-help">${tr('불러오는 중…')}</div></div>
+          </section>
+        </div>
       </div>
-      <div class="form-help">${tr('배경 밝기로 라이트/다크를 판별해 글자·상태·프로젝트 색을 자동 보정합니다. 테마는 즉시 적용되며 저장 버튼과 무관하게 유지됩니다.')}</div>
-      <label>${tr('글꼴 (선택하면 터미널에 즉시 반영)')}</label>
-      <div class="font-row">
-        <select id="m-font-family">${fontOptions}</select>
-        <button type="button" id="m-font-pick" title="${tr('시스템 글꼴 폴더에서 파일 선택')}">${tr('파일에서 선택…')}</button>
-      </div>
-      <div class="form-help">${tr("목록은 자동 감지된 코딩 글꼴입니다. 다른 글꼴은 '파일에서 선택'으로 시스템 글꼴 폴더에서 고르세요. 지정 글꼴이 못 그리는 문자는 기본 글꼴로 대체됩니다.")}</div>
-      <label>${tr('글꼴 크기')}</label><input type="number" id="m-font" min="9" max="24" value="${st.fontSize}">
-      <label>${tr('가독성 (조절하면 터미널에 즉시 반영)')}</label>
-      <div class="range-row"><span>${tr('줄 간격')}</span><input type="range" id="m-line-height" min="1" max="2" step="0.05" value="${Number(st.lineHeight) || 1}"><span id="m-line-height-v"></span></div>
-      <div class="range-row"><span>${tr('자간')}</span><input type="range" id="m-letter-spacing" min="0" max="4" step="0.5" value="${Number(st.letterSpacing) || 0}"><span id="m-letter-spacing-v"></span></div>
-      <div class="range-row"><span>${tr('최소 대비')}</span><input type="range" id="m-min-contrast" min="1" max="7" step="0.5" value="${Number(st.minContrast) || 1}"><span id="m-min-contrast-v"></span></div>
-      <div class="form-help">${tr('최소 대비는 Claude/Codex 가 즐겨 쓰는 흐린 회색·dim 출력이 배경에 묻힐 때 글자색만 배경 대비 기준까지 자동으로 끌어올립니다 (1 = 끔, 4.5 = WCAG AA).')}</div>
-      <label>${tr('셸')}</label><select id="m-shell">${shellOptions}</select>
-      <div class="form-help">${tr('설치된 셸만 표시됩니다. 새로 만드는 세션부터 적용됩니다.')}</div>
-      <div class="check"><input type="checkbox" id="m-notify" ${st.notifyOnDone ? 'checked' : ''}><label for="m-notify" style="margin:0">${tr('비활성 세션 작업 완료 시 알림')}</label></div>
-      <div class="check"><input type="checkbox" id="m-notify-wait" ${st.notifyOnWaiting ? 'checked' : ''}><label for="m-notify-wait" style="margin:0">${tr('비활성 세션 허가 대기 시 알림')}</label></div>
-      <div class="check"><input type="checkbox" id="m-show-prompt-input" ${st.showPromptInput !== false ? 'checked' : ''}><label for="m-show-prompt-input" style="margin:0">${tr('하단 프롬프트 입력창 사용')}</label></div>
-      <div class="form-help">${tr('기본적으로 숨깁니다. 사용하지 않으면 Cmd/Ctrl+J 커서 전환도 비활성화됩니다.')}</div>
-      <div class="check"><input type="checkbox" id="m-claude-classic" ${st.claudeClassicRenderer !== false ? 'checked' : ''}><label for="m-claude-classic" style="margin:0">${tr('Claude Code 를 클래식 렌더러로 실행 (대화를 터미널 스크롤백에 남김)')}</label></div>
-      <div class="form-help">${tr('켜면 PC 의 스크롤바·드래그 선택과 폰의 스와이프 스크롤이 터미널 자체 스크롤백으로 매끄럽게 동작합니다. 끄면 Claude Code 기본인 전체 화면 모드(깜빡임 없는 그리기·마우스 클릭)로 실행되지만 스크롤백이 없어 폰에서는 휠 이벤트 단위로만 스크롤됩니다. 새로 만드는 세션부터 적용됩니다.')}</div>
-      <div class="check"><input type="checkbox" id="m-kill-bg" ${st.killBackgroundOnClose !== false ? 'checked' : ''}><label for="m-kill-bg" style="margin:0">${tr('탭·앱을 닫을 때 그 세션이 띄운 백그라운드 프로세스(서버·백그라운드 작업)도 함께 종료')}</label></div>
-      <div class="form-help">${tr("끄면 닫은 뒤에도 남아 메모리·CPU 를 계속 쓸 수 있습니다. 남은 것은 사이드바 아래 '백그라운드'에서 볼 수 있습니다. (macOS·Linux)")}</div>
-      <label>${tr('컨텍스트 경고')}</label>
-      <div class="form-help">${tr('에이전트가 응답을 마쳤을 때 대화가 길면 터미널 하단에 알립니다. 입력은 자동으로 보내지 않습니다.')}</div>
-      <label>${tr('Claude Code 경고 기준 (K 토큰, 0=끔)')}</label><input type="number" id="m-ctx-claude" min="0" max="10000" value="${Number(st.contextWarnClaudeK ?? 200)}">
-      <label>${tr('Codex 경고 기준 (컨텍스트 창 대비 %, 0=끔)')}</label><input type="number" id="m-ctx-codex" min="0" max="100" value="${Number(st.contextWarnCodexPct ?? 60)}">
-      <label>${tr('AI 도구 연동 — 허가 대기(🟡) 감지')}</label>
-      <div class="check"><input type="checkbox" id="m-hook-claude" ${hooks.claude ? 'checked' : ''}><label for="m-hook-claude" style="margin:0">${tr('Claude Code 훅 (~/.claude/settings.json 병합, 백업 생성)')}</label></div>
-      <div class="check"><input type="checkbox" id="m-hook-codex" ${hooks.codex ? 'checked' : ''}><label for="m-hook-codex" style="margin:0">${tr('Codex 알림 (~/.codex/config.toml 병합, 백업 생성)')}</label></div>
-      <details class="remote-section" id="m-remote">
-        <summary>${tr('모바일 원격 제어')}</summary>
-        <div id="m-remote-body"><div class="form-help">${tr('불러오는 중…')}</div></div>
-      </details>
-      <div class="modal-actions"><button id="m-cancel">${tr('취소')}</button><button id="m-save">${tr('저장')}</button></div>`,
+      <div class="modal-actions set-foot"><button id="m-cancel">${tr('취소')}</button><button id="m-save" class="primary">${tr('저장')}</button></div>`,
       (m, close) => {
         App.initRemoteSettings(m.querySelector('#m-remote-body'));
+        for (const b of m.querySelectorAll('.set-nav button')) {
+          b.onclick = () => {
+            App._settingsTab = b.dataset.tab;
+            for (const x of m.querySelectorAll('.set-nav button')) {
+              x.classList.toggle('active', x === b);
+              x.setAttribute('aria-selected', String(x === b));
+            }
+            for (const p of m.querySelectorAll('.set-pane')) p.hidden = p.dataset.pane !== b.dataset.tab;
+            m.querySelector('.set-body').scrollTop = 0;
+          };
+        }
         // ── 테마: 즉시 적용 (렌더러 로컬 설정이라 저장 버튼과 별도로 유지된다) ──
         const bgHex = m.querySelector('#m-theme-bg');
         const accentHex = m.querySelector('#m-theme-accent');
@@ -662,6 +689,10 @@ Object.assign(App, {
         // ── 글꼴: 선택 즉시 미리보기, 취소·Esc 시 원래 글꼴로 되돌린다 ──
         const fontSel = m.querySelector('#m-font-family');
         const fontBefore = curFont;
+        const sizeInput = m.querySelector('#m-font');
+        const sizeBefore = st.fontSize;
+        const clampSize = () => Math.max(9, Math.min(24, Number(sizeInput.value) || 13));
+        sizeInput.oninput = () => { if (Number(sizeInput.value) >= 9) TerminalView.setFontSize(clampSize()); };
         const selectedFont = () => fontSel.value.trim();
         const previewFont = () => {
           App.state.settings.fontFamily = selectedFont();
@@ -711,6 +742,7 @@ Object.assign(App, {
         const restoreRead = () => {
           Object.assign(App.state.settings, readBefore);
           App.state.settings.fontFamily = fontBefore;
+          TerminalView.setFontSize(sizeBefore);
           TerminalView.applyReadability();
           TerminalView.setFontFamily();
         };
@@ -721,7 +753,7 @@ Object.assign(App, {
           dropEscRestore();
           const nextLang = m.querySelector('#m-lang').value;
           const patch = {
-            fontSize: Math.max(9, Math.min(24, Number(m.querySelector('#m-font').value) || 13)),
+            fontSize: clampSize(),
             fontFamily: selectedFont(),
             shell: m.querySelector('#m-shell').value,
             notifyOnDone: m.querySelector('#m-notify').checked,
@@ -755,7 +787,7 @@ Object.assign(App, {
             location.reload();
           }
         };
-      });
+      }, { wide: true });
   }
 });
 
