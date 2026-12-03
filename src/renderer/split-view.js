@@ -773,10 +773,17 @@ Object.assign(App, {
     const menu = document.createElement('div');
     menu.className = 'pane-preset-menu hidden';
     menu.setAttribute('role', 'menu');
-    // 항목만 스크롤하고 '프리셋 관리…' 는 목록 밖 아래에 고정 — 항목이 많아도 가려지지 않게
-    const list = document.createElement('div');
-    list.className = 'pane-preset-list';
-    menu.appendChild(list);
+    // 전역·프로젝트 전용을 나란한 두 열로 — 각 열이 따로 스크롤되어 전역이 많아도
+    // 프로젝트 전용이 밀려 안 보이는 일이 없다. '프리셋 관리…' 는 열 밖 아래에 고정.
+    const cols = document.createElement('div');
+    cols.className = 'pane-preset-cols';
+    menu.appendChild(cols);
+    const newList = () => {
+      const l = document.createElement('div');
+      l.className = 'pane-preset-list';
+      cols.appendChild(l);
+      return l;
+    };
     const header = (text, n) => {
       const h = document.createElement('div');
       h.className = 'pane-preset-group';
@@ -820,15 +827,20 @@ Object.assign(App, {
       item.oncontextmenu = (e) => { e.preventDefault(); openEdit(p); };
       return item;
     };
-    if (globals.length) list.appendChild(header(tr('전역'), globals.length));
-    for (const p of globals) list.appendChild(makeItem(p, true)); // 전역은 항상 맨앞
-    if (projs.length) {
-      const proj = App.state.projects.find((x) => x.id === projectId);
-      const h = header(proj ? tr('{name} 전용', { name: proj.name }) : tr('프로젝트 전용'), projs.length);
-      if (globals.length) h.classList.add('divided');
-      list.appendChild(h);
+    const lists = [];
+    if (globals.length) {
+      const l = newList();
+      l.appendChild(header(tr('전역'), globals.length));
+      for (const p of globals) l.appendChild(makeItem(p, true));
+      lists.push(l);
     }
-    for (const p of projs) list.appendChild(makeItem(p, false));
+    if (projs.length) {
+      const l = newList();
+      const proj = App.state.projects.find((x) => x.id === projectId);
+      l.appendChild(header(proj ? tr('{name} 전용', { name: proj.name }) : tr('프로젝트 전용'), projs.length));
+      for (const p of projs) l.appendChild(makeItem(p, false));
+      lists.push(l);
+    }
 
     // '프리셋 관리' — 관리 팝업을 이 패널 세션의 프로젝트 기준으로 연다
     const add = document.createElement('button');
@@ -838,15 +850,15 @@ Object.assign(App, {
     add.onclick = () => { App.closePanePresetMenus(); App.showPresetManager(projectId || null); };
     menu.appendChild(add);
 
-    makeSortable({
-      container: list,
-      itemSelector: '.pane-preset-item[data-id]',
-      axis: 'y',
-      ignore: '.ppi-edit',
-      // 전역(global)↔프로젝트 그룹 간 이동 금지
-      canDrop: (srcEl, dstEl) => srcEl.classList.contains('global') === dstEl.classList.contains('global'),
-      onDrop: (srcId, dstId, before) => App.movePreset(srcId, dstId, before)
-    });
+    for (const l of lists) {
+      makeSortable({
+        container: l,
+        itemSelector: '.pane-preset-item[data-id]',
+        axis: 'y',
+        ignore: '.ppi-edit',
+        onDrop: (srcId, dstId, before) => App.movePreset(srcId, dstId, before)
+      });
+    }
     wrap.appendChild(menu);
 
     btn.onclick = () => {
@@ -854,12 +866,37 @@ Object.assign(App, {
       App.closePanePresetMenus();
       menu.classList.toggle('hidden', !willOpen);
       btn.classList.toggle('open', willOpen);
+      if (willOpen) {
+        // 패널마다 쌓임 맥락이 있어 아래 패널 헤더에 가려진다 — 열려 있는 동안만 body 로 옮긴다
+        menu._home = wrap;
+        document.body.appendChild(menu);
+        App.placePanePresetMenu(btn, menu);
+      }
     };
     return wrap;
   },
 
+  // 패널은 overflow:hidden 이라 메뉴를 고정 위치로 띄워 패널 밖까지 쓸 수 있게 한다.
+  // 버튼 오른쪽 끝에 맞추고, 아래 공간이 모자라면 창 높이 안에서 줄인다.
+  // 두 열이 창 폭에 안 들어가면 한 열로 쌓는다.
+  placePanePresetMenu(btn, menu) {
+    const r = btn.getBoundingClientRect();
+    const vw = window.innerWidth, vh = window.innerHeight;
+    menu.style.top = Math.round(r.bottom + 4) + 'px';
+    menu.style.right = Math.max(8, Math.round(vw - r.right)) + 'px';
+    menu.style.maxHeight = Math.max(160, Math.min(720, Math.round(vh - r.bottom - 16))) + 'px';
+    menu.classList.remove('stacked');
+    if (menu.getBoundingClientRect().left < 8) menu.classList.add('stacked');
+  },
+
   closePanePresetMenus() {
-    document.querySelectorAll('.pane-preset-menu').forEach((m) => m.classList.add('hidden'));
+    document.querySelectorAll('.pane-preset-menu').forEach((m) => {
+      m.classList.add('hidden');
+      // body 로 옮겨 둔 메뉴는 제자리로 — 패널이 다시 그려져 제자리가 없어졌으면 버린다
+      if (m._home && m.parentElement === document.body) {
+        if (m._home.isConnected) m._home.appendChild(m); else m.remove();
+      }
+    });
     document.querySelectorAll('.pane-preset-toggle.open').forEach((b) => b.classList.remove('open'));
   },
 
@@ -1011,8 +1048,10 @@ Object.assign(App, {
     }
     // 드롭다운 바깥 클릭 = 닫기 (캡처 단계에서 받아 패널 포커스 이동과 순서 무관하게 동작)
     document.addEventListener('mousedown', (e) => {
-      if (!e.target.closest('.pane-preset-dd')) App.closePanePresetMenus();
+      if (!e.target.closest('.pane-preset-dd') && !e.target.closest('.pane-preset-menu')) App.closePanePresetMenus();
     }, true);
+    // 메뉴는 고정 위치라 창 크기가 바뀌면 버튼과 어긋난다 — 닫는다
+    window.addEventListener('resize', () => App.closePanePresetMenus());
     document.addEventListener('mousedown', (e) => {
       if (!e.target.closest('.pane-session-menu') && !e.target.closest('.ppl-name')) App.closeSessionSwitchMenus();
     }, true);

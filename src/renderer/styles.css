@@ -861,15 +861,26 @@ button:disabled:hover { border-color: var(--border); }
 .pane-preset-toggle:hover, .pane-preset-toggle.open { background: var(--bg-hover); border-color: var(--fg-dim); }
 /* 메뉴는 버튼 기준 우측 끝 정렬로 열린다 (헤더 우측 배치와 짝) */
 .pane-preset-menu {
-  position: absolute; top: calc(100% + 4px); right: 0; z-index: 12;
-  min-width: 170px; max-width: 280px; max-height: min(420px, 70vh);
+  position: fixed; z-index: 60;
+  min-width: 170px; max-height: min(720px, 80vh);
   display: flex; flex-direction: column; padding: 4px;
   background: var(--bg-panel);
   border: 1px solid var(--border); border-radius: 8px;
   box-shadow: var(--shadow);
 }
 .pane-preset-menu.hidden { display: none; }
-.pane-preset-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+.pane-preset-cols { flex: 1 1 auto; min-height: 0; display: flex; gap: 4px; }
+.pane-preset-list {
+  width: 200px; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.pane-preset-list + .pane-preset-list { border-left: 1px solid var(--border); padding-left: 4px; }
+/* 창 폭이 좁으면 한 열로 쌓되, 두 목록이 높이를 나눠 각자 스크롤한다 */
+.pane-preset-menu.stacked .pane-preset-cols { flex-direction: column; }
+.pane-preset-menu.stacked .pane-preset-list { width: 220px; flex: 0 1 auto; }
+/* 쌓였을 때 프로젝트 전용(아래)은 줄어들지 않게 — 전역이 많아도 가려지지 않는다 */
+.pane-preset-menu.stacked .pane-preset-list:last-child:not(:first-child) { flex-shrink: 0; max-height: 40vh; }
+.pane-preset-menu.stacked .pane-preset-list + .pane-preset-list { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 3px; }
 /* 프리셋 수정 팝업의 드롭다운 항목 미리보기 */
 .preset-preview {
   display: flex; align-items: center; gap: 10px; margin-top: 10px;
@@ -888,7 +899,6 @@ button:disabled:hover { border-color: var(--border); }
 }
 .pane-preset-group > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .pane-preset-group .ppg-count { font-weight: 500; font-variant-numeric: tabular-nums; }
-.pane-preset-group.divided { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 7px; }
 /* flex: none — 항목이 많아 스크롤될 때 세로로 눌려 글자가 잘리지 않게.
    색은 왼쪽 막대로만 — 채운 배경은 상태색(주황·초록·파랑)과 구분이 안 된다 */
 .pane-preset-item {
