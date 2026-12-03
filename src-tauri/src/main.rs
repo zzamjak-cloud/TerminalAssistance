@@ -2,6 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod claude;
+mod agent_api;
+mod agent_cli;
 mod agent_history;
 mod agent_hooks;
 mod agents;
@@ -388,6 +390,7 @@ fn remove_recipe(store: StoreState, id: String) -> Result<(), String> {
 // ── 설정 ──
 #[tauri::command]
 fn update_settings(
+    app: AppHandle,
     store: StoreState,
     font_size: Option<u32>,
     font_family: Option<String>,
@@ -403,6 +406,7 @@ fn update_settings(
     keep_running_on_close: Option<bool>,
     context_warn_claude_k: Option<u32>,
     context_warn_codex_pct: Option<u32>,
+    agent_control: Option<bool>,
 ) -> Result<store::Settings, String> {
     let mut s = plock(&store);
     if let Some(v) = font_size {
@@ -447,8 +451,17 @@ fn update_settings(
     if let Some(v) = min_contrast {
         s.data.settings.min_contrast = v.clamp(1.0, 21.0);
     }
+    if let Some(v) = agent_control {
+        s.data.settings.agent_control = v;
+    }
     s.save()?;
-    Ok(s.data.settings.clone())
+    let out = s.data.settings.clone();
+    drop(s);
+    // 서버 기동·정지는 설정 락 밖에서 — init·상태 조회가 같은 락을 다시 잡는다
+    if agent_control.is_some() {
+        agent_api::set_enabled(&app, out.agent_control);
+    }
+    Ok(out)
 }
 
 // ── 세션 ──
@@ -1329,6 +1342,11 @@ fn versioned_title(app: &tauri::AppHandle) -> String {
 }
 
 fn main() {
+    // `ta` CLI·MCP — 창·단일 인스턴스 검사 없이 바로 끝난다 (agent_cli.rs)
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("ta") {
+        std::process::exit(agent_cli::run(args[2..].to_vec()));
+    }
     let builder = tauri::Builder::default();
     // 단일 인스턴스(릴리즈 전용, 반드시 첫 번째로 등록) — 중복 실행 시 기존 창을 앞으로.
     // dev 빌드는 제외 — 같은 identifier 를 공유해 설치본이 떠 있으면 dev 실행이 차단된다.
@@ -1387,6 +1405,7 @@ fn main() {
                 let _ = win.set_title(&title);
             }
             remote::init(app.handle()); // 설정이 켜져 있으면 원격 서버 기동 + 푸시 감시
+            agent_api::init(app.handle()); // 에이전트 조작이 켜져 있으면 로컬 API 기동 (탭 복원 전에)
             if let Err(e) = tray::init(app.handle()) {
                 // 아이콘이 없으면 hide_on_close 가 꺼져 창 닫기 = 종료로 동작한다
                 eprintln!("트레이 아이콘 생성 실패: {e}");
@@ -1409,6 +1428,11 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             i18n::set_ui_language,
+            agent_api::agent_api_reply,
+            agent_api::agent_prompt_delivered,
+            agent_api::agent_prompt_cancelled,
+            agent_api::agent_api_status,
+            agent_api::agent_mcp_register_codex,
             get_state,
             add_project,
             update_project,

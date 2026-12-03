@@ -758,6 +758,10 @@ impl PtyManager {
         cmd.env("COLORTERM", "truecolor");
         // Claude Code 훅(자식 프로세스)이 자기 세션을 식별하는 열쇠 — hooks.rs 참고
         cmd.env("TA_SESSION_ID", &id);
+        // 에이전트 조작이 켜져 있을 때만 TA_API·TA_TOKEN·PATH 가 들어간다 (꺼져 있으면 빈 목록)
+        for (k, v) in crate::agent_api::env_for(&id) {
+            cmd.env(k, v);
+        }
         // 전체 화면(대체 버퍼) 모드는 스크롤백이 없어 PC 스크롤바·드래그 선택, 폰 스와이프가 모두 TUI 에
         // 의존한다. 클래식 렌더러는 대화를 터미널 스크롤백에 남겨 양쪽 다 네이티브로 스크롤된다.
         if claude_classic_renderer {
@@ -1269,6 +1273,11 @@ impl PtyManager {
     pub fn shell_pids(&self) -> Vec<(String, Option<u32>)> {
         let ids: Vec<String> = plock(&self.metas).values().filter(|m| !m.exited).map(|m| m.id.clone()).collect();
         ids.into_iter().map(|id| { let p = self.shell_pid(&id); (id, p) }).collect()
+    }
+
+    /// 훅 상태 파일이 살아 있는가 — 에이전트 조작 API 의 전경 에이전트 판별 근거 중 하나
+    pub fn hook_seen(&self, id: &str) -> bool {
+        plock(&self.metas).get(id).is_some_and(|m| !m.exited && m.hook_seen)
     }
 
     /// 살아 있는 탭 id — 남은 프로세스 목록에서 '열린 탭 소속'을 가르는 기준

@@ -105,6 +105,9 @@ pub struct Settings {
     /// Codex 컨텍스트가 창 대비 이 비율(%) 이상이면 경고 배너 (0 = 끔)
     #[serde(rename = "contextWarnCodexPct", default = "default_context_warn_codex_pct")]
     pub context_warn_codex_pct: u32,
+    /// 탭 안의 에이전트가 로컬 API(`ta` CLI·MCP)로 탭을 만들고 지시하도록 허용 — 켠 뒤 새로 연 탭부터 적용
+    #[serde(rename = "agentControl", default)]
+    pub agent_control: bool,
 }
 
 fn default_font_size() -> u32 {
@@ -144,6 +147,7 @@ impl Default for Settings {
             close_hint_shown: false,
             context_warn_claude_k: 200,
             context_warn_codex_pct: 60,
+            agent_control: false,
         }
     }
 }
@@ -153,6 +157,9 @@ impl Default for Settings {
 pub struct Draft {
     pub id: String,
     pub text: String,
+    /// 에이전트 API 로 예약된 프롬프트의 ticket — 화면을 다시 불러와도 전달·취소를 백엔드에 알릴 수 있게
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
 }
 
 /// 재시작 후 되살릴 세션 한 칸. 화면 내용(스크롤백)은 저장하지 않는다 —
@@ -387,6 +394,16 @@ mod tests {
             cwd: cwd.into(),
             created_at_ms: 1,
         }
+    }
+
+    #[test]
+    fn 초안_ticket_은_있을_때만_저장() {
+        let old: Draft = serde_json::from_str(r#"{"id":"a","text":"hi"}"#).unwrap();
+        assert!(old.ticket.is_none());
+        assert_eq!(serde_json::to_string(&old).unwrap(), r#"{"id":"a","text":"hi"}"#);
+        let d: Draft = serde_json::from_str(r#"{"id":"b","text":"go","ticket":"t1"}"#).unwrap();
+        assert_eq!(d.ticket.as_deref(), Some("t1"));
+        assert!(serde_json::to_string(&d).unwrap().contains(r#""ticket":"t1""#));
     }
 
     #[test]

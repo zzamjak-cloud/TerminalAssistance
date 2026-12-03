@@ -68,6 +68,7 @@
       claudeClassicRenderer: patch.claudeClassicRenderer ?? null,
       killBackgroundOnClose: patch.killBackgroundOnClose ?? null,
       keepRunningOnClose: patch.keepRunningOnClose ?? null,
+      agentControl: patch.agentControl ?? null,
       contextWarnClaudeK: patch.contextWarnClaudeK ?? null,
       contextWarnCodexPct: patch.contextWarnCodexPct ?? null
     }),
@@ -225,6 +226,14 @@
     // 작업 중 세션이 있는데 창 닫기·종료 요청이 왔다 { sessions: [{ id, title }] }
     onConfirmQuit: (cb) => listen('ta:confirm-quit', (e) => cb(e.payload)),
     // 원격(모바일)에서 만든 세션 — payload 는 createSession 반환값과 같은 모양
+    // 에이전트(MCP·ta 명령)의 조작 요청 { reqId, kind, sessionId, command?, text?, ticket?, lines? } — 반드시 agentApiReply 로 답한다
+    onAgentReq: (cb) => listen('ta:agent-req', (e) => cb(e.payload)),
+    agentApiReply: (reqId, ok, value, error) => invoke('agent_api_reply', { reqId, ok, value: value ?? null, error: error ?? null }),
+    // 큐에서 전달 없이 빠진 에이전트 예약 (취소·입력창으로 되돌림)
+    agentPromptCancelled: (ticket) => invoke('agent_prompt_cancelled', { ticket }),
+    agentPromptDelivered: (ticket) => invoke('agent_prompt_delivered', { ticket }),
+    agentApiStatus: () => invoke('agent_api_status'),
+    agentMcpRegisterCodex: (enable) => invoke('agent_mcp_register_codex', { enable }),
     onSessionCreated: (cb) => listen('ta:session-created', (e) => cb(e.payload)),
     // 원격 제어권 변화 { id, holder: deviceId|null, deviceName, cols, rows }
     onRemoteControl: (cb) => listen('ta:remote-control', (e) => cb(e.payload)),

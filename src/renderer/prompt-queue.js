@@ -91,7 +91,7 @@ const PromptQueue = {
       if (verdict === 'match') {
         this._paused.delete(sessionId);
         const head = this._head(sessionId);
-        if (head && App.normalizeComposerSubmitText(head.text) === paused.text) await this._drop(sessionId, head.id);
+        if (head && App.normalizeComposerSubmitText(head.text) === paused.text) await this._drop(sessionId, head.id, true);
         else this._render();
         return;
       }
@@ -167,7 +167,7 @@ const PromptQueue = {
     try {
       const reason = await this._deliver(sessionId, text);
       if (reason) this._pause(sessionId, reason, text);
-      else await this._drop(sessionId, draft.id);
+      else await this._drop(sessionId, draft.id, true);
     } catch (e) {
       console.warn('예약 전송 실패:', e);
       this._pause(sessionId, 'error', text);
@@ -246,7 +246,7 @@ const PromptQueue = {
       if (this._hookVerdict(snap, paused.hookBase, paused.text) === 'match') {
         const head = this._head(sessionId);
         this._paused.delete(sessionId);
-        if (head && App.normalizeComposerSubmitText(head.text) === paused.text) await this._drop(sessionId, head.id);
+        if (head && App.normalizeComposerSubmitText(head.text) === paused.text) await this._drop(sessionId, head.id, true);
         else this._render();
         return;
       }
@@ -348,9 +348,16 @@ const PromptQueue = {
   // 전달이 확인된 항목만 큐에서 제거한다.
   // 저장이 실패하면 메모리 큐는 이미 진행한 상태라 재시작 시 한 번 더 나갈 수 있다 —
   // 유실보다 중복이 낫다는 판단이며, 확인 로직이 중복 전송을 대부분 흡수한다.
-  async _drop(sessionId, draftId) {
+  // delivered: 전달이 확인돼 빼는가(아니면 취소·입력창으로 되돌림·빈 항목 정리)
+  async _drop(sessionId, draftId, delivered = false) {
     const key = App.queueKey(sessionId);
     const before = App.state.drafts[key] || [];
+    // 에이전트 예약(ticket)이 큐를 떠나면 백엔드에 알린다 — 취소를 알리지 않으면 그 탭의 완료 대기가 끝나지 않는다
+    for (const d of before) {
+      if (d.id !== draftId || !d.ticket) continue;
+      const settle = delivered ? ta.agentPromptDelivered(d.ticket) : ta.agentPromptCancelled(d.ticket);
+      Promise.resolve(settle).catch(() => {});
+    }
     const next = before.filter((d) => d.id !== draftId);
     App.state.drafts[key] = next;
     this._render();

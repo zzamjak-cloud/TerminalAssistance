@@ -1,0 +1,104 @@
+// 에이전트 조작 브리지 — 백엔드(ta:agent-req)가 넘긴 run/prompt/output 요청을 처리하고 반드시 한 번 답한다.
+// 프롬프트는 예약 큐 규칙을 그대로 따르고, 키 입력을 직접 보내는 경로는 run 명령뿐이다.
+
+// 렌더된 버퍼의 마지막 줄 n개를 뽑는다. 아래쪽 빈 줄은 버린다.
+// lineAt(y) 는 y 행의 텍스트(없으면 null), total 은 버퍼 전체 줄 수.
+function tailBufferLines(lineAt, total, n) {
+  let end = total - 1;
+  while (end >= 0 && !(lineAt(end) || '').trim()) end--;
+  if (end < 0) return '';
+  const count = Math.max(1, Math.min(Number(n) || 1, end + 1));
+  const out = [];
+  for (let y = end - count + 1; y <= end; y++) out.push((lineAt(y) || '').replace(/\s+$/, ''));
+  return out.join('\n');
+}
+
+const AgentBridge = {
+  VIEW_WAIT_MS: 8000,
+  VIEW_POLL_MS: 100,
+  SHELL_START_MS: 600, // App.runRecipe 와 같은 셸 기동 대기
+
+  _sleep(ms) { return new Promise((r) => setTimeout(r, ms)); },
+
+  async _waitView(id) {
+    const until = Date.now() + this.VIEW_WAIT_MS;
+    while (!TerminalView.views.has(id)) {
+      if (Date.now() >= until) return false;
+      await this._sleep(this.VIEW_POLL_MS);
+    }
+    return true;
+  },
+
+  // 백엔드가 이미 시간 초과로 포기한 요청은 실행하지 않는다 — 호출 측이 재시도해 중복 실행되는 것을 막는다
+  _expired(req) {
+    return Number(req.deadlineMs) > 0 && Date.now() > Number(req.deadlineMs);
+  },
+
+  // 에이전트가 띄운 탭에 명령을 실행한다 — 포커스·활성 세션은 건드리지 않는다
+  async _run(req) {
+    const { sessionId: id, command } = req;
+    if (!(await this._waitView(id))) throw new Error('no_view');
+    await this._sleep(this.SHELL_START_MS);
+    if (!TerminalView.views.has(id)) throw new Error('no_view');
+    if (this._expired(req)) throw new Error('expired');
+    TerminalView.noteSubmittedLine(id, command);
+    ta.write(id, command);
+    TerminalView.resetTypedLine(id);
+    await this._sleep(App.PRESET_ENTER_DELAY_MS);
+    if (!TerminalView.views.has(id)) throw new Error('no_view');
+    ta.write(id, '\r');
+    TerminalView.resetTypedLine(id);
+    return null;
+  },
+
+  // 항상 예약 큐로 넣는다 — 큐만 붙여넣기 확인·남은 입력 검사·훅 확인을 거친다. 즉시 전송(deliverDraft)은
+  // 확인 없이 Enter 를 보내, 연달아 온 프롬프트가 합쳐지거나 남는 Enter 가 허가 창을 누를 수 있다.
+  // 쉬는 탭이면 큐를 바로 깨운다.
+  async _prompt(req) {
+    const { sessionId: id, text, ticket } = req;
+    const session = App.state.sessions.find((s) => s.id === id);
+    if (!session || !String(text || '').trim() || !TerminalView.views.has(id)) throw new Error('not_ready');
+    if (!['idle', 'done', 'running', 'waiting'].includes(session.status)) throw new Error('not_ready');
+    if (this._expired(req)) throw new Error('expired');
+    const key = App.queueKey(id);
+    const before = App.state.drafts[key] || [];
+    const next = [...before, ticket ? { id: newLocalId(), text, ticket } : { id: newLocalId(), text }];
+    App.state.drafts[key] = next;
+    App.renderComposerQueue();
+    try {
+      await App.persistDraftList(key, next);
+    } catch (e) {
+      // 후속 예약이 이미 추가됐다면 최신 배열을 롤백으로 덮지 않는다
+      if (App.state.drafts[key] === next) App.state.drafts[key] = before;
+      App.renderComposerQueue();
+      throw e;
+    }
+    const idle = session.status === 'idle' || session.status === 'done';
+    if (idle) void PromptQueue.onSessionDone(id);
+    return { queued: !idle };
+  },
+
+  _output({ sessionId: id, lines }) {
+    const v = TerminalView.views.get(id);
+    const buf = v && v.term && v.term.buffer && v.term.buffer.active;
+    if (!buf) throw new Error('no_view');
+    return { text: tailBufferLines((y) => { const l = buf.getLine(y); return l ? l.translateToString(true) : ''; }, buf.length, lines) };
+  },
+
+  async handle(req) {
+    let ok = true, value = null, error = null;
+    try {
+      if (req.kind === 'run') value = await this._run(req);
+      else if (req.kind === 'prompt') value = await this._prompt(req);
+      else if (req.kind === 'output') value = this._output(req);
+      else throw new Error('unknown_kind');
+    } catch (e) {
+      ok = false;
+      error = String((e && e.message) || e);
+    }
+    try { await ta.agentApiReply(req.reqId, ok, value, error); }
+    catch (e) { console.warn('에이전트 요청 응답 실패:', e); }
+  },
+};
+
+ta.onAgentReq((req) => { void AgentBridge.handle(req); });

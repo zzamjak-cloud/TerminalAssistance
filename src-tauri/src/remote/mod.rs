@@ -4,6 +4,7 @@ mod assets;
 pub mod auth;
 mod notify;
 mod server;
+pub(crate) use server::MAX_SESSIONS;
 mod tailscale;
 mod upload;
 

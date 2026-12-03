@@ -118,7 +118,7 @@ Object.assign(App, {
 
   // 키별 IPC 저장을 직렬화한다. 호출 시점의 배열을 복사해 이후 로컬 변경과 분리한다.
   persistDraftList(key, drafts) {
-    const snapshot = drafts.map((d) => ({ id: d.id, text: d.text }));
+    const snapshot = drafts.map((d) => (d.ticket ? { id: d.id, text: d.text, ticket: d.ticket } : { id: d.id, text: d.text }));
     const previous = App._draftSaveChains.get(key) || Promise.resolve();
     const task = previous.catch(() => {}).then(() => ta.setDrafts(key, snapshot));
     App._draftSaveChains.set(key, task);
@@ -245,8 +245,16 @@ Object.assign(App, {
     return el.offsetHeight !== before;
   },
 
+  // 사용자가 지운 에이전트 예약(ticket)은 취소로 알린다 — 알리지 않으면 그 탭의 '완료 대기'가 끝나지 않는다
+  settleAgentTickets(drafts) {
+    for (const d of drafts) {
+      if (d && d.ticket) Promise.resolve(ta.agentPromptCancelled(d.ticket)).catch(() => {});
+    }
+  },
+
   async removeStoredDraft(key, draftId) {
     const before = App.state.drafts[key] || [];
+    App.settleAgentTickets(before.filter((d) => d.id === draftId));
     const next = before.filter((d) => d.id !== draftId);
     App.state.drafts[key] = next;
     App.renderComposerQueue();

@@ -45,6 +45,9 @@ pub struct AgentSpec {
     pub side_commands: &'static [&'static str],
     /// None 이면 업데이트 뒤 이어하기를 하지 않는다 (대화 기록 위치를 믿을 수 없는 도구)
     pub resume: Option<ResumeSpec>,
+    /// 허가(승인) 절차를 건너뛰게 하는 실행 플래그. `--k=v` 꼴은 그 값일 때만 해당한다.
+    /// 에이전트가 띄운 탭의 실행 명령에서 막는다 (agent_api) — 허가는 사람만 한다
+    pub bypass_flags: &'static [&'static str],
 }
 
 pub const AGENTS: &[AgentSpec] = &[
@@ -62,6 +65,7 @@ pub const AGENTS: &[AgentSpec] = &[
             value_flags: &["--permission-mode", "--model"],
             uuid_ids: true,
         }),
+        bypass_flags: &["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode=bypassPermissions"],
     },
     AgentSpec {
         agent: Agent::Codex,
@@ -76,6 +80,7 @@ pub const AGENTS: &[AgentSpec] = &[
             value_flags: &["-m", "--model", "-a", "--ask-for-approval", "-s", "--sandbox"],
             uuid_ids: true,
         }),
+        bypass_flags: &["--yolo", "--dangerously-bypass-approvals-and-sandbox", "--full-auto"],
     },
     // 아래 도구들은 실행 판별(작업 중 확인)만 한다. 이어하기는 대화 기록 읽기를 확인한 뒤 하나씩 켠다.
     // Gemini CLI: npm/brew 모두 node 스크립트이며 자식 node 로 다시 뜬다 — args 의 패키지 경로로 알아본다
@@ -93,6 +98,7 @@ pub const AGENTS: &[AgentSpec] = &[
             value_flags: &["-m", "--model", "--approval-mode"],
             uuid_ids: true,
         }),
+        bypass_flags: &["--yolo", "-y", "--approval-mode=yolo", "--approval-mode=auto_edit"],
     },
     // opencode: node 런처(opencode-ai) → 플랫폼 실행 파일 opencode
     AgentSpec {
@@ -109,6 +115,7 @@ pub const AGENTS: &[AgentSpec] = &[
             value_flags: &["-m", "--model", "--agent"],
             uuid_ids: false,
         }),
+        bypass_flags: &[],
     },
     // Antigravity CLI: 단일 실행 파일 agy. acp·remote-control 은 대화가 아닌 상주 서버다
     AgentSpec {
@@ -125,6 +132,7 @@ pub const AGENTS: &[AgentSpec] = &[
             value_flags: &["--mode", "--model", "--effort", "--agent", "--project", "--add-dir"],
             uuid_ids: true,
         }),
+        bypass_flags: &["--dangerously-skip-permissions", "--mode=auto", "--mode=accept-edits"],
     },
     // Cursor CLI: `agent` 별칭은 너무 흔한 이름이라 넣지 않는다 (오판하면 종료·업데이트가 막힌다)
     AgentSpec {
@@ -135,6 +143,7 @@ pub const AGENTS: &[AgentSpec] = &[
         title_only: &[],
         side_commands: &["ls", "status", "login", "logout", "mcp", "update"],
         resume: None,
+        bypass_flags: &["--force", "-f"],
     },
     // GitHub Copilot CLI: npm @github/copilot (node) 또는 단일 실행 파일
     AgentSpec {
@@ -151,6 +160,7 @@ pub const AGENTS: &[AgentSpec] = &[
             value_flags: &["--model", "--add-dir"],
             uuid_ids: false,
         }),
+        bypass_flags: &["--allow-all-tools", "--allow-all", "--yolo", "--allow-all-paths"],
     },
 ];
 

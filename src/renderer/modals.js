@@ -590,6 +590,8 @@ Object.assign(App, {
     // 연동 설치 여부는 외부 설정 파일(~/.claude, ~/.codex)이 진실 — 열 때마다 조회
     let hooks = { claude: false, codex: false };
     try { hooks = await ta.hooksStatus(); } catch (_) {}
+    let agentApi = null;
+    try { agentApi = await ta.agentApiStatus(); } catch (_) {}
     // 설치된 셸 자동 감지 — 수동 입력 대신 드롭다운에서 선택
     let shells = [{ label: tr('OS 기본'), value: '' }];
     try { shells = await ta.listShells(); } catch (_) {}
@@ -669,6 +671,10 @@ Object.assign(App, {
             ${group(tr('세션 실행'))}
             ${toggle('m-keep-running', st.keepRunningOnClose !== false, tr('창을 닫아도 백그라운드에서 계속 실행'), tr('창을 닫으면 메뉴 막대(Windows: 알림 영역) 아이콘으로 숨고, 세션·폰 원격·알림은 계속 동작합니다. 완전히 끄려면 아이콘 메뉴의 종료(macOS 는 Cmd+Q 도 가능)를 쓰세요.'))}
             ${toggle('m-claude-classic', st.claudeClassicRenderer !== false, tr('Claude Code 클래식 렌더러'), tr('대화를 터미널 스크롤백에 남겨 PC 스크롤·드래그 선택과 폰 스와이프가 매끄럽습니다. 끄면 Claude Code 기본 전체 화면 모드로 실행됩니다. 새 세션부터 적용됩니다.'))}
+            ${group(tr('에이전트 조작'), '', tr('에이전트가 MCP·ta 명령으로 새 탭을 띄우고, 자기가 띄운 탭에 프롬프트를 보내고 결과를 읽습니다. 사용자가 연 탭은 건드릴 수 없고, 허가 승인은 사람만 합니다. 켠 뒤 새로 연 탭부터 적용됩니다.'))}
+            ${toggle('m-agent-control', st.agentControl === true, tr('에이전트 조작 허용'), '')}
+            ${agentApi ? row(tr('Claude Code 에 등록'), tr('터미널에서 한 번 실행하세요'), `<input type="text" id="m-agent-claude-cmd" class="mono" readonly spellcheck="false" value="${escapeHtml(agentApi.claudeCommand || '')}"><button type="button" class="btn" id="m-agent-claude-copy">${tr('복사')}</button>`) : ''}
+            ${agentApi ? toggle('m-mcp-codex', !!agentApi.codexRegistered, tr('Codex 에 등록'), '~/.codex/config.toml') : ''}
             ${toggle('m-kill-bg', st.killBackgroundOnClose !== false, tr('닫을 때 백그라운드 프로세스도 종료'), tr("탭·앱을 닫을 때 그 세션이 띄운 서버·백그라운드 작업을 함께 끝냅니다. 끄면 남은 것을 사이드바 아래 '백그라운드'에서 볼 수 있습니다. (macOS·Linux)"))}
           </section>
           <section class="set-pane" data-pane="remote" id="m-remote"${tab === 'remote' ? '' : ' hidden'}>
@@ -708,6 +714,21 @@ Object.assign(App, {
         for (const btn of m.querySelectorAll('.theme-chip')) {
           btn.onclick = () => { Theme.set(btn.dataset.themeId); syncThemeInputs(); };
         }
+        // 에이전트 조작이 꺼져 있으면 등록 항목은 의미가 없으므로 비활성화
+        const agentCtl = m.querySelector('#m-agent-control');
+        const syncAgentCtl = () => {
+          for (const sel of ['#m-agent-claude-cmd', '#m-agent-claude-copy', '#m-mcp-codex']) {
+            const el = m.querySelector(sel);
+            if (el) el.disabled = !agentCtl.checked;
+          }
+        };
+        agentCtl.onchange = syncAgentCtl;
+        syncAgentCtl();
+        const copyBtn = m.querySelector('#m-agent-claude-copy');
+        if (copyBtn) copyBtn.onclick = () => {
+          const v = m.querySelector('#m-agent-claude-cmd').value;
+          Promise.resolve(navigator.clipboard.writeText(v)).catch(() => m.querySelector('#m-agent-claude-cmd').select());
+        };
         bgPick.oninput = () => { bgHex.value = bgPick.value; };
         accentPick.oninput = () => { accentHex.value = accentPick.value; };
         m.querySelector('#m-theme-apply').onclick = () => {
@@ -791,6 +812,7 @@ Object.assign(App, {
             claudeClassicRenderer: m.querySelector('#m-claude-classic').checked,
             killBackgroundOnClose: m.querySelector('#m-kill-bg').checked,
             keepRunningOnClose: m.querySelector('#m-keep-running').checked,
+            agentControl: m.querySelector('#m-agent-control').checked,
             contextWarnClaudeK: Math.max(0, Math.round(Number(m.querySelector('#m-ctx-claude').value) || 0)),
             contextWarnCodexPct: Math.max(0, Math.min(100, Math.round(Number(m.querySelector('#m-ctx-codex').value) || 0))),
             lineHeight: Number(m.querySelector('#m-line-height').value),
@@ -810,6 +832,11 @@ Object.assign(App, {
             const want = m.querySelector(`#m-hook-${agent}`).checked;
             try { if (want !== !!hooks[agent]) await ta.setAgentHooks(agent, want); }
             catch (e) { alert(tr('{name} 연동 실패: ', { name }) + e); }
+          }
+          const codexMcp = m.querySelector('#m-mcp-codex');
+          if (agentApi && codexMcp && codexMcp.checked !== !!agentApi.codexRegistered) {
+            try { await ta.agentMcpRegisterCodex(codexMcp.checked); }
+            catch (e) { alert(tr('Codex 등록 실패: ') + e); }
           }
           TerminalView.setFontSize(App.state.settings.fontSize);
           TerminalView.setFontFamily();
