@@ -83,12 +83,13 @@ id, 표시 이름, 실행 명령 감지 패턴, 이어하기 인자(--resume 등
     기존 예약 큐 규칙 그대로. 화면이 전달을 마치면 ticket 을 백엔드에 알린다. 화면이 응답하지 않으면 503.
 - `GET /v1/sessions/{id}/output?lines=N` — **화면(xterm)에 그려진 버퍼**의 끝 N 줄. 원시 스크롤백은 TUI 의 커서 이동·
   다시 그리기로 읽을 수 없어서 쓰지 않는다.
-- `GET /v1/sessions/{id}/wait?for=agent|done|waiting&timeout=초` — 한 번에 최대 45초(MCP 도구 시간 제한 안쪽).
+- `GET /v1/sessions/{id}/wait?for=ready|agent|done|waiting&timeout=초` — 한 번에 최대 45초(MCP 도구 시간 제한 안쪽).
   아직이면 {status:"pending"} 을 돌려주고 호출 측이 다시 부른다(CLI 는 내부에서 반복).
   - agent: 전경에 에이전트가 뜰 때까지 (새 탭에서 codex 실행 직후 등).
+  - ready: 에이전트가 떠서 입력을 기다리는 상태(시작 출력이 끝남) — 프롬프트를 보내기 전에 쓴다.
   - done: 이 탭에 보낸 프롬프트가 모두 전달됐고, **마지막 전달 이후에** 쉬는 상태(done·idle)로 바뀐 경우만.
     API 로 프롬프트를 보낸 적이 없으면 현재 쉬는 상태도 인정.
-  - waiting: 허가 대기.
+  - waiting: 사람의 허가 결정을 기다림(입력 대기가 아니다).
 - **허가 우회 금지**: 승인·거부 키를 보내는 API 는 없다. 원시 키 입력 API 도 두지 않는다(예약 큐만).
 - 화면 요청·응답 통로: 백엔드가 `ta:agent-req {reqId, kind, ...}` 이벤트를 보내고 화면이 `agent_api_reply(reqId, value)`로
   답한다(prompt 접수·output 읽기·명령 실행). 화면이 숨어 있어도 웹뷰는 돈다(1단계 확인).

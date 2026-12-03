@@ -681,8 +681,8 @@ async fn wait_session(Path(id): Path<String>, headers: HeaderMap, RawQuery(q): R
     let caller = authorize(&headers)?;
     check_target(&caller, &id)?;
     let want = query_param(q.as_deref(), "for").unwrap_or("done").to_string();
-    if !matches!(want.as_str(), "agent" | "done" | "waiting") {
-        return Err(ApiErr::new(StatusCode::BAD_REQUEST, "bad_request", "for must be agent, done or waiting"));
+    if !matches!(want.as_str(), "agent" | "ready" | "done" | "waiting") {
+        return Err(ApiErr::new(StatusCode::BAD_REQUEST, "bad_request", "for must be ready, agent, done or waiting"));
     }
     let secs = query_param(q.as_deref(), "timeout")
         .and_then(|v| v.parse::<u64>().ok())
@@ -706,6 +706,8 @@ async fn wait_session(Path(id): Path<String>, headers: HeaderMap, RawQuery(q): R
                 let pending = st.pending.get(&id).map_or(0, |p| p.len());
                 st.track.get(&id).cloned().unwrap_or_default().done(pending, status, now_ms())
             }
+            // ready = 에이전트가 떠서 입력을 기다리는 중 (시작 출력이 끝남). 프롬프트 보내기 전에 쓴다
+            _ if want == "ready" && !matches!(status, Status::Idle | Status::Done) => false,
             _ => {
                 if Instant::now() >= next_probe {
                     next_probe = Instant::now() + AGENT_PROBE_GAP;

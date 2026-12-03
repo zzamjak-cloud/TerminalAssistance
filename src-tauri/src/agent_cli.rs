@@ -13,8 +13,10 @@ ta — Terminal Assistance 탭 조작 / control Terminal Assistance tabs
   ta new [--project ID] [--cmd \"...\"]       새 탭 / open a child session (JSON)
   ta prompt <id> <text...>                  프롬프트 예약 / queue a prompt
   ta read <id> [--lines N]                  화면 끝 N 줄 / last N screen lines
-  ta wait <id> [--for done|agent|waiting] [--timeout S]
+  ta wait <id> [--for ready|done|agent|waiting] [--timeout S]
                                             대기 (기본 done, 1800초) / wait (exit 0 ok, 3 timeout)
+                                            ready=입력 받을 준비됨(프롬프트 전에) done=보낸 프롬프트 처리 끝
+                                            agent=에이전트 실행됨 waiting=허가 대기(입력 대기 아님)
   ta mcp                                    MCP stdio 서버 / MCP stdio server
 ";
 
@@ -227,8 +229,8 @@ fn cmd_wait(api: &dyn Api, args: &[String]) -> i32 {
     let parsed = split_flags(args, &["--for", "--timeout"]).map_err(bad_args).and_then(|(flags, pos)| {
         let id = need_id(&pos)?.to_string();
         let want = flag(&flags, "--for").unwrap_or("done").to_string();
-        if !matches!(want.as_str(), "done" | "agent" | "waiting") {
-            return Err(bad_args("--for must be done, agent or waiting"));
+        if !matches!(want.as_str(), "ready" | "done" | "agent" | "waiting") {
+            return Err(bad_args("--for must be ready, done, agent or waiting"));
         }
         let total = flag(&flags, "--timeout")
             .map(|t| t.parse::<u64>().map_err(|_| bad_args("--timeout must be seconds")))
@@ -307,12 +309,12 @@ fn tools() -> Value {
         },
         {
             "name": "wait",
-            "description": format!("자식 탭이 상태에 이를 때까지 최대 timeoutSec(≤45)초 대기. agent=에이전트 실행됨, done=보낸 프롬프트 처리 끝, waiting=허가 대기. 결과가 pending 이면 wait 를 다시 호출하라. Wait up to timeoutSec (≤45) for the child tab: agent = agent started, done = sent prompts finished, waiting = awaiting permission. If the result is pending, call wait again. {SCOPE_NOTE}"),
+            "description": format!("자식 탭이 상태에 이를 때까지 최대 timeoutSec(≤45)초 대기. ready=에이전트가 떠서 입력을 기다림(send_prompt 전에 사용), done=보낸 프롬프트 처리 끝, agent=에이전트 프로세스 실행됨, waiting=사람의 허가를 기다림(입력 대기가 아님). 결과가 pending 이면 wait 를 다시 호출하라. Wait up to timeoutSec (≤45) for the child tab: ready = agent is up and idle at its input (use before send_prompt), done = sent prompts finished, agent = agent process running, waiting = awaiting a human permission decision (not input-ready). If the result is pending, call wait again. {SCOPE_NOTE}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "sessionId": id_prop,
-                    "for": { "type": "string", "enum": ["agent", "done", "waiting"] },
+                    "for": { "type": "string", "enum": ["ready", "done", "agent", "waiting"] },
                     "timeoutSec": { "type": "integer", "minimum": 1, "maximum": 45 }
                 },
                 "required": ["sessionId", "for"]
@@ -366,8 +368,8 @@ fn call_tool(api: &dyn Api, name: &str, args: &Value) -> Result<Value, ()> {
         }),
         "wait" => arg_id(args).and_then(|id| {
             let want = args.get("for").and_then(|f| f.as_str()).unwrap_or("done");
-            if !matches!(want, "agent" | "done" | "waiting") {
-                return Err("for must be agent, done or waiting".to_string());
+            if !matches!(want, "ready" | "agent" | "done" | "waiting") {
+                return Err("for must be ready, agent, done or waiting".to_string());
             }
             let secs = args.get("timeoutSec").and_then(|t| t.as_u64()).unwrap_or(45).clamp(1, 45);
             Ok(api.call("GET", &format!("/v1/sessions/{id}/wait?for={want}&timeout={secs}"), None).map(|v| {
