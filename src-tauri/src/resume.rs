@@ -258,6 +258,15 @@ pub fn build_resume_command(
     }
 }
 
+/// 에이전트별 대화 id 검사 — UUID 이거나(도구가 UUID 를 쓰면), 영숫자·`_`·`-` 128자 이하
+pub fn valid_session_id(agent: Agent, s: &str) -> bool {
+    match &agents::spec(agent).resume {
+        Some(r) if r.uuid_ids => is_uuid(s),
+        Some(_) => !s.is_empty() && s.len() <= 128 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+        None => false,
+    }
+}
+
 /// 8-4-4-4-12 16진 UUID — 이 값은 셸 명령에 그대로 들어간다
 pub fn is_uuid(s: &str) -> bool {
     s.len() == 36
@@ -281,7 +290,7 @@ pub fn assign_sessions(
     let mut claimed: HashSet<String> = HashSet::new();
     let mut picked: Vec<Option<String>> = vec![None; detected.len()];
     for (i, d) in detected.iter().enumerate() {
-        if let Some(sid) = d.hook_sid.as_ref().filter(|s| is_uuid(s)) {
+        if let Some(sid) = d.hook_sid.as_ref().filter(|s| valid_session_id(d.agent, s)) {
             if claimed.insert(sid.clone()) {
                 picked[i] = Some(sid.clone());
             }
@@ -293,7 +302,7 @@ pub fn assign_sessions(
         }
         let key = (d.agent, d.history_cwd().to_string());
         if let Some(ids) = history.get(&key) {
-            if let Some(sid) = ids.iter().find(|s| is_uuid(s) && !claimed.contains(*s)) {
+            if let Some(sid) = ids.iter().find(|s| valid_session_id(d.agent, s) && !claimed.contains(*s)) {
                 claimed.insert(sid.clone());
                 picked[i] = Some(sid.clone());
             }
@@ -503,6 +512,12 @@ pub async fn collect_resume_entries(targets: Vec<ResumeTarget>) -> Vec<ResumeEnt
                     .await
                     .unwrap_or_default()
             }
+            Agent::Opencode => {
+                let cwd = key.1.clone();
+                tauri::async_runtime::spawn_blocking(move || crate::agent_history::opencode_sessions(&cwd))
+                    .await
+                    .unwrap_or_default()
+            }
             _ => Vec::new(), // 이어하기 미지원 도구
         };
         history.insert(key, ids);
@@ -671,6 +686,11 @@ mod tests {
         assert!(!is_uuid("ae8e03ca-3ebb-4ad3-8187-b4faafd6abc"));
         assert!(!is_uuid("ae8e03ca-3ebb-4ad3-8187-b4faafd6abcz"));
         assert!(!is_uuid("ae8e03ca;3ebb-4ad3-8187-b4faafd6abc3"));
+        assert!(valid_session_id(Agent::Opencode, "ses_01JABCdef234"));
+        assert!(!valid_session_id(Agent::Opencode, "ses_1;rm"));
+        assert!(!valid_session_id(Agent::Opencode, ""));
+        assert!(!valid_session_id(Agent::Claude, "ses_01JABCdef234"));
+        assert!(!valid_session_id(Agent::Cursor, "ae8e03ca-3ebb-4ad3-8187-b4faafd6abc3"), "이어하기 없음");
     }
 
     #[test]

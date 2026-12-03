@@ -27,6 +27,8 @@ pub struct ResumeSpec {
     pub bool_flags: &'static [&'static str],
     /// 다음 토큰(또는 `--k=v`)을 값으로 받는 플래그
     pub value_flags: &'static [&'static str],
+    /// 대화 id 가 UUID 인가. 아니면 영숫자·`_`·`-` 만 허용한다 (id 는 셸 명령에 그대로 들어간다)
+    pub uuid_ids: bool,
 }
 
 pub struct AgentSpec {
@@ -58,6 +60,7 @@ pub const AGENTS: &[AgentSpec] = &[
             template: "claude{flags} --resume {id}",
             bool_flags: &["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"],
             value_flags: &["--permission-mode", "--model"],
+            uuid_ids: true,
         }),
     },
     AgentSpec {
@@ -71,6 +74,7 @@ pub const AGENTS: &[AgentSpec] = &[
             template: "codex{flags} resume {id}",
             bool_flags: &["--yolo", "--dangerously-bypass-approvals-and-sandbox", "--full-auto"],
             value_flags: &["-m", "--model", "-a", "--ask-for-approval", "-s", "--sandbox"],
+            uuid_ids: true,
         }),
     },
     // 아래 도구들은 실행 판별(작업 중 확인)만 한다. 이어하기는 대화 기록 읽기를 확인한 뒤 하나씩 켠다.
@@ -92,7 +96,13 @@ pub const AGENTS: &[AgentSpec] = &[
         package_markers: &["/opencode-ai/"],
         title_only: &[],
         side_commands: &["serve", "web", "acp", "mcp", "auth", "models", "session", "export", "import", "upgrade", "stats", "debug"],
-        resume: None,
+        // 기록: ~/.local/share/opencode/opencode.db 의 session 표 (agent_history.rs). id 는 `ses_…`
+        resume: Some(ResumeSpec {
+            template: "opencode{flags} -s {id}",
+            bool_flags: &[],
+            value_flags: &["-m", "--model", "--agent"],
+            uuid_ids: false,
+        }),
     },
     // Antigravity CLI: 단일 실행 파일 agy. acp·remote-control 은 대화가 아닌 상주 서버다
     AgentSpec {
@@ -107,6 +117,7 @@ pub const AGENTS: &[AgentSpec] = &[
             template: "agy{flags} --resume {id}",
             bool_flags: &["--dangerously-skip-permissions", "--sandbox"],
             value_flags: &["--mode", "--model", "--effort", "--agent", "--project", "--add-dir"],
+            uuid_ids: true,
         }),
     },
     // Cursor CLI: `agent` 별칭은 너무 흔한 이름이라 넣지 않는다 (오판하면 종료·업데이트가 막힌다)

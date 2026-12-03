@@ -77,6 +77,35 @@ fn antigravity_sessions_in(db: &Path, cwd: &str) -> Vec<String> {
         .collect()
 }
 
+/// opencode — session 표에서 이 폴더의 최상위·보관 안 된 세션을 최신순으로.
+/// DB 위치는 OPENCODE_DB 로 바꿀 수 있고, 기본은 XDG 데이터 폴더(~/.local/share/opencode)
+pub fn opencode_sessions(cwd: &str) -> Vec<String> {
+    let db = match std::env::var_os("OPENCODE_DB") {
+        Some(p) => std::path::PathBuf::from(p),
+        None => {
+            let data = std::env::var_os("XDG_DATA_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(|| home_dir().map(|h| h.join(".local").join("share")));
+            let Some(data) = data else { return Vec::new() };
+            data.join("opencode").join("opencode.db")
+        }
+    };
+    opencode_sessions_in(&db, cwd)
+}
+
+fn opencode_sessions_in(db: &Path, cwd: &str) -> Vec<String> {
+    let Some(conn) = open_ro(db) else { return Vec::new() };
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id, directory FROM session WHERE parent_id IS NULL AND time_archived IS NULL          ORDER BY time_updated DESC LIMIT ?1",
+    ) else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map([SCAN_LIMIT as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) else {
+        return Vec::new();
+    };
+    rows.flatten().filter(|(_, dir)| same_dir(dir, cwd)).map(|(id, _)| id).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +140,28 @@ mod tests {
         drop(c);
         assert_eq!(antigravity_sessions_in(&db, "/p/한"), vec!["b".to_string(), "a".to_string()]);
         assert!(antigravity_sessions_in(&dir.join("none.db"), "/p").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opencode_rows_by_directory() {
+        let dir = std::env::temp_dir().join(format!("ta-oc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("o.db");
+        let _ = std::fs::remove_file(&db);
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch(
+            "CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT NOT NULL,              time_updated INTEGER NOT NULL, time_archived INTEGER);
+             INSERT INTO session VALUES
+              ('ses_a', NULL, '/p', 1, NULL),
+              ('ses_b', NULL, '/p/', 3, NULL),
+              ('ses_child', 'ses_b', '/p', 4, NULL),
+              ('ses_old', NULL, '/p', 5, 9),
+              ('ses_q', NULL, '/q', 6, NULL);",
+        )
+        .unwrap();
+        drop(c);
+        assert_eq!(opencode_sessions_in(&db, "/p"), vec!["ses_b".to_string(), "ses_a".to_string()]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
