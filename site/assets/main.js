@@ -184,7 +184,7 @@
     'm8.li1': 'The top bar shows the remaining 5-hour and weekly usage for Claude Code and Codex. Installed tools are always shown.',
     'm8.li2': 'If a lookup fails, the last value stays in a dimmed state, and the tooltip tells you why it failed and when it will retry. Once the reset time has passed, it is shown as recovered.',
     'm8.li3': 'Each chip shows whichever of the 5-hour and weekly windows has less left, with a bar; the other value and reset times are in the tooltip. Gray while there is room, orange at 25% or less, red at 10% or less.',
-    'm8.li4': 'If the Antigravity CLI (agy) is installed, its remaining 5-hour and weekly percentages are shown too. It is queried while the Antigravity app is running.',
+    'm8.li4': 'If the Antigravity CLI (agy) is installed, its remaining 5-hour and weekly percentages are shown too. No need to have the Antigravity app running.',
     'm8.li5': 'It refreshes immediately when you return to the window, and backs off the interval if rate-limited.',
     'm9.sum': 'Auto update',
     'm9.li1': 'The app tells you when a new version is released and updates in one click. It re-checks every 6 hours.',

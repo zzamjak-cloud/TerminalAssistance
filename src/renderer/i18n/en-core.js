@@ -37,7 +37,7 @@ Object.assign((window.I18N_DICT = window.I18N_DICT || { en: {} }).en, {
   '사용량 API 호출 제한(429)': 'Usage API rate limited (429)',
   '네트워크·서버 오류': 'Network or server error',
   'Claude Code 로그인 정보가 없습니다 (claude 에서 /login)': 'No Claude Code login found (run /login in claude)',
-  'Antigravity 앱(허브)이 실행 중일 때만 조회됩니다': 'Only available while the Antigravity app (hub) is running',
+  'Antigravity CLI(agy)를 찾지 못했습니다': 'Antigravity CLI (agy) not found',
   '{name} 사용량 API 조회 실패 — 코덱스를 실행하면 토큰이 갱신됩니다': '{name} usage API lookup failed — running Codex refreshes the token',
   '조회 실패 ({error})': 'Lookup failed ({error})',
   '시스템 CPU 사용률 {n}%': 'System CPU usage {n}%',

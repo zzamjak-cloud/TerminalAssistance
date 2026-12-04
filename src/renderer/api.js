@@ -159,7 +159,7 @@
     codexUsage: () => invoke('codex_usage'),
     // Claude Code 사용량 — 코덱스와 같은 모양 { windows, plan, mtimeMs } | null
     claudeUsage: () => invoke('claude_usage'),
-    // Antigravity 사용량 — 같은 모양 + groups: [{name, windows}] (실행 중인 Antigravity 허브에서 조회)
+    // Antigravity 사용량 — 같은 모양 + groups: [{name, windows}] (agy usage --json 으로 조회)
     antigravityUsage: () => invoke('antigravity_usage'),
     // 이 PC 에 설치된 AI CLI { claude, codex, antigravity } — 설치된 도구의 게이지만 상단바에 띄운다
     aiToolsInstalled: () => invoke('ai_tools_installed'),

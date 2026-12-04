@@ -1,24 +1,23 @@
 // Antigravity 남은 사용량 조회.
-// Antigravity 는 사용량을 클라우드 API 로만 관리하지만, 실행 중인 Antigravity 허브(IDE 의 language
-// server)가 ~/.gemini/antigravity/daemon/hub_<port>.json 에 로컬 포트와 CSRF 토큰을 남긴다.
-// 그 로컬 서버의 RetrieveUserQuotaSummary 를 호출하면 그룹별(Gemini / Claude·GPT) 5시간·주간
-// 잔여 비율을 얻는다. OAuth 토큰을 직접 다루지 않으므로 로그인 상태를 건드리지 않는다.
-// 허브가 꺼져 있으면 조회할 수 없어 마지막 성공값을 옅게 유지한다.
+// `agy usage --json` 이 그룹별(Gemini / Claude·GPT) 5시간·주간 잔여 비율을 준다. Antigravity 앱 없이
+// 동작하고 OAuth 토큰을 직접 다루지 않는다. 한 번에 수 초 걸리고 프로세스를 띄우므로 드물게 부르며,
+// 실패하면 마지막 성공값을 옅게 유지한다.
 use crate::claude::home_dir;
 use crate::claude_usage::{rfc3339_secs, UsageWindow};
 use crate::util::plock;
 use serde::Serialize;
-use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const OK_INTERVAL_MS: u64 = 60_000;
-const RETRY_MS: u64 = 15_000;
-const API_TIMEOUT_SECS: u64 = 4;
+// 호출마다 프로세스를 띄우고 수 초 걸린다
+const OK_INTERVAL_MS: u64 = 300_000;
+const RETRY_MS: u64 = 120_000;
+const CLI_TIMEOUT_MS: u64 = 30_000;
 const FIVE_HOUR_MIN: u64 = 300;
 const WEEK_MIN: u64 = 10080;
-const RPC_PATH: &str = "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary";
 
 #[derive(Serialize, Clone)]
 pub struct QuotaGroup {
@@ -35,7 +34,7 @@ pub struct AntigravityUsage {
     pub plan: Option<String>,
     #[serde(rename = "mtimeMs")]
     pub mtime_ms: u64,
-    // not_running(허브 없음) / network / no_data. 성공이면 없음
+    // not_running(agy 없음) / network(실행 실패·시간 초과) / no_data. 성공이면 없음
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<&'static str>,
     #[serde(rename = "retryAtMs", skip_serializing_if = "Option::is_none")]
@@ -58,69 +57,24 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Antigravity CLI(agy) 설치 여부 — GUI 실행 시 PATH 를 믿을 수 없어 흔한 설치 위치와
-/// CLI 가 만드는 상태 디렉토리를 함께 본다.
-pub fn is_installed() -> bool {
+/// agy 실행 파일 위치 — GUI 실행 시 PATH 를 믿을 수 없어 흔한 설치 위치를 먼저 본다.
+fn agy_path() -> Option<PathBuf> {
     let exe = if cfg!(windows) { "agy.exe" } else { "agy" };
-    let Some(home) = home_dir() else { return false };
-    if home.join(".gemini").join("antigravity-cli").is_dir() {
-        return true;
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(home) = home_dir() {
+        dirs.push(home.join(".local").join("bin"));
     }
-    let mut dirs: Vec<PathBuf> = vec![
-        home.join(".local").join("bin"),
-        PathBuf::from("/opt/homebrew/bin"),
-        PathBuf::from("/usr/local/bin"),
-    ];
+    dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    dirs.push(PathBuf::from("/usr/local/bin"));
     if let Some(p) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&p));
     }
-    dirs.iter().any(|d| d.join(exe).is_file())
+    dirs.into_iter().map(|d| d.join(exe)).find(|p| p.is_file())
 }
 
-struct Hub {
-    port: u64,
-    csrf: String,
-}
-
-/// 허브 발견 파일들 — 최근 것부터. 죽은 허브의 파일이 남아 있을 수 있어 여러 개를 차례로 시도한다.
-fn hubs() -> Vec<Hub> {
-    let Some(dir) = home_dir().map(|h| h.join(".gemini").join("antigravity").join("daemon")) else {
-        return Vec::new();
-    };
-    let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
-    let mut files: Vec<(SystemTime, PathBuf)> = rd
-        .flatten()
-        .filter(|e| {
-            let n = e.file_name();
-            let n = n.to_string_lossy();
-            n.starts_with("hub_") && n.ends_with(".json")
-        })
-        .map(|e| (e.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH), e.path()))
-        .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
-    files
-        .into_iter()
-        .filter_map(|(_, p)| {
-            let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(p).ok()?).ok()?;
-            Some(Hub {
-                port: v.get("httpPort")?.as_u64()?,
-                csrf: v.get("csrfToken")?.as_str()?.to_string(),
-            })
-        })
-        .collect()
-}
-
-fn call(hub: &Hub) -> Option<serde_json::Value> {
-    let body = ureq::post(&format!("http://127.0.0.1:{}{}", hub.port, RPC_PATH))
-        .set("Content-Type", "application/json")
-        .set("Connect-Protocol-Version", "1")
-        .set("X-Codeium-Csrf-Token", &hub.csrf)
-        .timeout(std::time::Duration::from_secs(API_TIMEOUT_SECS))
-        .send_string("{}")
-        .ok()?
-        .into_string()
-        .ok()?;
-    serde_json::from_str(&body).ok()
+/// Antigravity CLI(agy) 설치 여부 — 실행 파일이나 CLI 가 만드는 상태 디렉토리로 판단한다.
+pub fn is_installed() -> bool {
+    home_dir().is_some_and(|h| h.join(".gemini").join("antigravity-cli").is_dir()) || agy_path().is_some()
 }
 
 fn window_minutes(w: &str) -> Option<u64> {
@@ -131,10 +85,11 @@ fn window_minutes(w: &str) -> Option<u64> {
     }
 }
 
-/// 응답 → 표시용 사용량. 인식 가능한 버킷이 하나도 없으면 None.
+/// `agy usage --json` 응답 → 표시용 사용량. 인식 가능한 버킷이 하나도 없으면 None.
 fn parse(v: &serde_json::Value, now: u64) -> Option<AntigravityUsage> {
     let groups: Vec<QuotaGroup> = v
-        .get("response")?
+        .get("command")?
+        .get("data")?
         .get("groups")?
         .as_array()?
         .iter()
@@ -145,12 +100,17 @@ fn parse(v: &serde_json::Value, now: u64) -> Option<AntigravityUsage> {
                 .iter()
                 .filter_map(|b| {
                     let minutes = window_minutes(b.get("window")?.as_str()?)?;
-                    // proto3 JSON 은 기본값 0 을 생략한다 — 필드가 없으면 소진(0 남음)이다
-                    let left = b.get("remainingFraction").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    // proto 기반 JSON 은 기본값 0 을 생략할 수 있다 — 필드가 없으면 소진(0 남음)으로 본다
+                    let left = b.get("remaining_fraction").and_then(|x| x.as_f64()).unwrap_or(0.0);
                     Some(UsageWindow {
                         window_minutes: minutes,
                         used_percent: ((1.0 - left) * 100.0).clamp(0.0, 100.0),
-                        resets_at: b.get("resetTime").and_then(|x| x.as_str()).and_then(rfc3339_secs),
+                        // 아직 안 쓴 그룹은 리셋 시각이 1970-01-01 로 온다 — 없음으로 본다
+                        resets_at: b
+                            .get("reset_time")
+                            .and_then(|x| x.as_str())
+                            .and_then(rfc3339_secs)
+                            .filter(|&t| t > 0),
                     })
                 })
                 .collect();
@@ -158,7 +118,7 @@ fn parse(v: &serde_json::Value, now: u64) -> Option<AntigravityUsage> {
                 return None;
             }
             windows.sort_by_key(|w| w.window_minutes);
-            let name = g.get("displayName").and_then(|x| x.as_str()).unwrap_or("?").to_string();
+            let name = g.get("name").and_then(|x| x.as_str()).unwrap_or("?").to_string();
             Some(QuotaGroup { name, windows })
         })
         .collect();
@@ -177,21 +137,47 @@ fn parse(v: &serde_json::Value, now: u64) -> Option<AntigravityUsage> {
     Some(AntigravityUsage { windows, groups, plan: None, mtime_ms: now, error: None, retry_at_ms: None })
 }
 
-fn fetch(now: u64) -> Result<AntigravityUsage, &'static str> {
-    let hubs = hubs();
-    if hubs.is_empty() {
-        return Err("not_running");
+/// `agy usage --json` 의 stdout. 멈춘 프로세스가 폴링을 붙잡지 않게 시간 제한을 둔다.
+fn run_cli(agy: &PathBuf) -> Option<String> {
+    let mut cmd = Command::new(agy);
+    cmd.args(["usage", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut got_response = false;
-    for h in &hubs {
-        if let Some(v) = call(h) {
-            got_response = true;
-            if let Some(u) = parse(&v, now) {
-                return Ok(u);
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    // 파이프가 차서 자식이 멈추지 않도록 따로 읽는다
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        stdout.read_to_string(&mut s).ok().map(|_| s)
+    });
+    let deadline = now_ms() + CLI_TIMEOUT_MS;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if now_ms() < deadline => std::thread::sleep(std::time::Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
             }
         }
-    }
-    Err(if got_response { "no_data" } else { "not_running" })
+    };
+    let out = reader.join().ok().flatten()?;
+    status.filter(|s| s.success())?;
+    Some(out)
+}
+
+fn fetch(now: u64) -> Result<AntigravityUsage, &'static str> {
+    let agy = agy_path().ok_or("not_running")?;
+    let out = run_cli(&agy).ok_or("network")?;
+    let v: serde_json::Value = serde_json::from_str(out.trim()).map_err(|_| "no_data")?;
+    parse(&v, now).ok_or("no_data")
 }
 
 /// 리셋 시각이 지난 윈도우는 회복된 것이므로 0% 로 보낸다
@@ -231,7 +217,8 @@ pub async fn antigravity_usage() -> Option<AntigravityUsage> {
         if now < st.next_try_ms {
             return Some(view(st, now / 1000));
         }
-        st.next_try_ms = now + RETRY_MS; // 동시 폴링의 중복 호출 방지
+        // 동시 폴링의 중복 호출 방지 — CLI 는 수 초 걸리므로 그보다 길게 잡는다
+        st.next_try_ms = now + CLI_TIMEOUT_MS + RETRY_MS;
     }
     let res = tauri::async_runtime::spawn_blocking(move || fetch(now))
         .await
@@ -260,13 +247,13 @@ mod tests {
     #[test]
     fn parses_groups_and_takes_worst_per_window() {
         let v: serde_json::Value = serde_json::from_str(
-            r#"{"response":{"groups":[
-              {"displayName":"Gemini Models","buckets":[
-                {"window":"weekly","remainingFraction":0.8,"resetTime":"2026-12-03T01:06:24Z"},
-                {"window":"5h","remainingFraction":0.5,"resetTime":"2026-11-26T06:06:24Z"}]},
-              {"displayName":"Claude and GPT models","buckets":[
-                {"window":"weekly","remainingFraction":0.3},
-                {"window":"5h"}]}]}}"#,
+            r#"{"command":{"data":{"groups":[
+              {"name":"Gemini Models","buckets":[
+                {"window":"weekly","remaining_fraction":0.8,"reset_time":"2026-12-03T01:06:24Z"},
+                {"window":"5h","remaining_fraction":0.5,"reset_time":"2026-11-26T06:06:24Z"}]},
+              {"name":"Claude and GPT models","buckets":[
+                {"window":"weekly","remaining_fraction":0.3},
+                {"window":"5h"}]}]}}}"#,
         )
         .unwrap();
         let u = parse(&v, 1).unwrap();
@@ -276,13 +263,32 @@ mod tests {
         assert_eq!(u.windows[0].used_percent, 100.0);
         assert_eq!(u.windows[1].window_minutes, WEEK_MIN);
         assert!((u.windows[1].used_percent - 70.0).abs() < 1e-9);
-        // remainingFraction 생략 = 소진 (100% 사용) → 5시간 최악값도 이 그룹
+        // remaining_fraction 생략 = 소진 (100% 사용) → 5시간 최악값도 이 그룹
         assert_eq!(u.groups[1].windows[0].used_percent, 100.0);
     }
 
     #[test]
+    fn parses_cli_json_and_drops_epoch_reset() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+              {"name":"Gemini Models","buckets":[
+                {"window":"weekly","remaining_fraction":0.75,"reset_time":"2026-12-10T16:18:11Z"},
+                {"window":"5h","remaining_fraction":1,"reset_time":"2026-12-04T12:14:37Z"}]},
+              {"name":"Claude and GPT models","buckets":[
+                {"window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+                {"window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}"#,
+        )
+        .unwrap();
+        let u = parse(&v, 1).unwrap();
+        assert_eq!(u.groups[0].name, "Gemini Models");
+        assert!((u.windows[1].used_percent - 25.0).abs() < 1e-9);
+        assert!(u.groups[0].windows[0].resets_at.is_some());
+        assert!(u.groups[1].windows.iter().all(|w| w.resets_at.is_none()));
+    }
+
+    #[test]
     fn empty_response_is_none() {
-        let v: serde_json::Value = serde_json::from_str(r#"{"response":{"groups":[]}}"#).unwrap();
+        let v: serde_json::Value = serde_json::from_str(r#"{"command":{"data":{"groups":[]}}}"#).unwrap();
         assert!(parse(&v, 1).is_none());
     }
 }

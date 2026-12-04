@@ -731,7 +731,7 @@ const App = {
       case 'rate_limited': return tr('사용량 API 호출 제한(429)') + after;
       case 'network': return tr('네트워크·서버 오류') + after;
       case 'no_credentials': return tr('Claude Code 로그인 정보가 없습니다 (claude 에서 /login)');
-      case 'not_running': return tr('Antigravity 앱(허브)이 실행 중일 때만 조회됩니다');
+      case 'not_running': return tr('Antigravity CLI(agy)를 찾지 못했습니다');
       case 'unavailable': return tr('{name} 사용량 API 조회 실패 — 코덱스를 실행하면 토큰이 갱신됩니다', { name });
       default: return tr('조회 실패 ({error})', { error: u.error });
     }
@@ -759,7 +759,7 @@ const App = {
     App.syncUsageHint();
   },
 
-  // Antigravity 는 실행 중인 허브(로컬 language server)에 그룹별 잔여량을 묻는다.
+  // Antigravity 는 `agy usage --json` 으로 그룹별 잔여량을 얻는다.
   // 게이지 값은 윈도우마다 가장 적게 남은 그룹 기준, 그룹별 값은 툴팁에 표시한다.
   async pollAntigravityUsage() {
     let u = null, installed = false;
