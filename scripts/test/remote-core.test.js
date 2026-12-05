@@ -14,7 +14,8 @@ vm.runInContext(
   + ' upsertSession, presetsForSession, REMOTE_FONT_MIN, RECONNECT_MAX_MS,'
   + ' SNAP_RESET, snapModeSuffix, newReqId, isReplyTo, nextViewportBaseline, isKeyboardOpen,'
   + ' clampZoom, parseStoredZoom, zoomedFontSize, touchDistance, pinchZoom, isDoubleTap, TERM_ZOOM_MAX, TERM_FONT_ZOOM_CAP,'
-  + ' swipeTarget, wheelDeltaFromTouch, wheelStepsFor, flingStep, flingVelocity };',
+  + ' swipeTarget, normalSwipeTarget, lockSwipeAxis, calcTermScrollState, scrubTargetLine, calcThumbGeometry, classifyReaderLine,'
+  + ' PROMPT_ENTER_DELAY_MS, wheelDeltaFromTouch, wheelStepsFor, flingStep, flingVelocity };',
   sandbox
 );
 const r = sandbox.__r;
@@ -31,24 +32,35 @@ exports.run = function (t) {
   t.check('스냅샷이 없으면 모두 살린다', r.shouldKeepChunk(0, null) === true);
 
   // ── 특수키 ──
-  const expect = { esc: '\x1b', ctrlc: '\x03', up: '\x1b[A', down: '\x1b[B', enter: '\r' };
+  const expect = {
+    esc: '\x1b', tab: '\t', ctrlc: '\x03',
+    up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C',
+    enter: '\r', pgup: '\x1b[5~', pgdn: '\x1b[6~'
+  };
   t.check('특수키 시퀀스 매핑',
     Object.entries(expect).every(([k, v]) => r.remoteKeySequence(k) === v));
   t.check('모르는 키는 null', r.remoteKeySequence('toString') === null && r.remoteKeySequence('x') === null && r.remoteKeySequence('y') === null);
-  t.check('키 바는 Esc·Ctrl+C·↑·↓·Enter 순서',
-    r.REMOTE_KEY_BAR.map((k) => k.key).join(',') === 'esc,ctrlc,up,down,enter');
+  t.check('키 바는 핵심 5키(Esc·Ctrl+C·↑·↓·Enter) 먼저, 그다음 Tab·←·→ 순서',
+    r.REMOTE_KEY_BAR.map((k) => k.key).join(',') === 'esc,ctrlc,up,down,enter,tab,left,right');
 
-  // ── 프롬프트 입력 ──
+  // ── 프롬프트 입력 (본문과 Enter 분리 전송 — TUI 붙여넣기 오판 방지) ──
+  t.check('Enter 지연 간격은 Codex 붙여넣기 판정 창보다 넉넉하다(>=200ms)', r.PROMPT_ENTER_DELAY_MS >= 200);
   const one = r.buildPromptWrites('hello', true);
-  t.check('한 줄은 text + \\r 단일 write', one.length === 1 && one[0].data === 'hello\r' && one[0].delayMs === 0);
-  t.check('끝 줄바꿈은 제출 Enter 와 겹치지 않게 지운다', r.buildPromptWrites('hi\n\n', false)[0].data === 'hi\r');
+  t.check('한 줄도 본문 전송 후 지연 Enter 로 분리한다',
+    one.length === 2 && one[0].data === 'hello' && one[0].delayMs === 0 && one[1].data === '\r' && one[1].delayMs === r.PROMPT_ENTER_DELAY_MS,
+    JSON.stringify(one));
+  const trailing = r.buildPromptWrites('hi \u3000\n\n', false);
+  t.check('끝 공백·전각 공백·줄바꿈은 정리 후 Enter 를 분리한다',
+    trailing.length === 2 && trailing[0].data === 'hi' && trailing[1].data === '\r', JSON.stringify(trailing));
   t.check('빈 입력은 보내지 않는다', r.buildPromptWrites('   ', true).length === 0);
   const multi = r.buildPromptWrites('a\nb', true);
   t.check('여러 줄 + bracketed paste: 붙여넣기 후 늦춘 Enter',
-    multi.length === 2 && multi[0].data === '\x1b[200~a\rb\x1b[201~' && multi[1].data === '\r' && multi[1].delayMs > 0,
+    multi.length === 2 && multi[0].data === '\x1b[200~a\rb\x1b[201~' && multi[1].data === '\r' && multi[1].delayMs === r.PROMPT_ENTER_DELAY_MS,
     JSON.stringify(multi));
-  t.check('여러 줄 + bracketed paste 없음: 줄마다 Enter',
-    r.buildPromptWrites('a\r\nb', false)[0].data === 'a\rb\r');
+  const multiPlain = r.buildPromptWrites('a\r\nb', false);
+  t.check('여러 줄 + bracketed paste 없음: 본문 줄바꿈 변환 + 마지막 Enter 분리',
+    multiPlain.length === 2 && multiPlain[0].data === 'a\rb' && multiPlain[1].data === '\r' && multiPlain[1].delayMs === r.PROMPT_ENTER_DELAY_MS,
+    JSON.stringify(multiPlain));
 
   // ── 글꼴 맞춤 ──
   const wide = r.fitTerminalFont(1200, 100, 0.6);
@@ -83,6 +95,31 @@ exports.run = function (t) {
   t.check('플링 속도: 최근 샘플만, 위로 쓸면 양수', r.flingVelocity([{ t: 0, y: 500 }, { t: 1000, y: 400 }, { t: 1050, y: 300 }], 1050) === 2
     && r.flingVelocity([{ t: 0, y: 300 }, { t: 50, y: 400 }], 50) === -2 && r.flingVelocity([{ t: 0, y: 1 }], 0) === 0);
   t.check('손가락 위로 = 휠 아래(양수)', r.wheelDeltaFromTouch(300, 280) === 20 && r.wheelDeltaFromTouch(280, 300) === -20);
+  // ── 축 잠금 · 일반 버퍼 스크롤 · 스크럽바 · 읽기 모드 ──
+  t.check('축 잠금: 임계치 미만은 미결정', r.lockSwipeAxis(4, 5, true) === null);
+  t.check('축 잠금: 가로 넘침이 없으면 항상 수직', r.lockSwipeAxis(30, 5, false) === 'y');
+  t.check('축 잠금: 가로 넘침이 있고 수평 이동이 크면 x, 아니면 y',
+    r.lockSwipeAxis(30, 10, true) === 'x' && r.lockSwipeAxis(12, 20, true) === 'y');
+  t.check('일반 버퍼 스와이프: wrap 끝에서만 버퍼로 넘긴다',
+    r.normalSwipeTarget(-10, false, false, false) === 'wrap'
+    && r.normalSwipeTarget(-10, true, false, false) === 'buffer'
+    && r.normalSwipeTarget(10, false, true, false) === 'buffer'
+    && r.normalSwipeTarget(10, false, false, true) === 'buffer');
+  const stMid = r.calcTermScrollState(100, 60, 30);
+  t.check('스크롤 상태 계산(중간)', stMid.scrollable && stMid.linesFromBottom === 40 && !stMid.atBottom && Math.abs(stMid.ratio - 0.6) < 1e-9);
+  const stBot = r.calcTermScrollState(100, 100, 30);
+  t.check('스크롤 상태 계산(최신)', stBot.atBottom && stBot.linesFromBottom === 0 && stBot.ratio === 1);
+  t.check('스크롤백 없으면 scrollable=false', !r.calcTermScrollState(0, 0, 30).scrollable);
+  t.check('스크럽 비율 → 줄 번호', r.scrubTargetLine(0, 200) === 0 && r.scrubTargetLine(0.5, 200) === 100 && r.scrubTargetLine(1.5, 200) === 200);
+  const geo = r.calcThumbGeometry(400, 0.02, 0.5, 36);
+  t.check('스크롤바 썸: 최소 높이 36px 보장 + 중앙 배치', geo.height === 36 && geo.top === 182, JSON.stringify(geo));
+  t.check('읽기 모드 줄 분류',
+    r.classifyReaderLine(' 12+ const x = 1') === 'add'
+    && r.classifyReaderLine(' 12- const x = 0') === 'del'
+    && r.classifyReaderLine('  - 일반 목록 항목') === 'plain'
+    && r.classifyReaderLine('❯ 검색창 수정') === 'prompt'
+    && r.classifyReaderLine('── Iteration 1 ──') === 'sep'
+    && r.classifyReaderLine('일반 출력') === 'plain');
   t.check('두 번 탭: 짧고 가까우면', r.isDoubleTap({ t: 1000, x: 10, y: 10 }, 1200, 20, 10)
     && !r.isDoubleTap({ t: 1000, x: 10, y: 10 }, 1500, 10, 10)
     && !r.isDoubleTap({ t: 1000, x: 10, y: 10 }, 1100, 100, 10)

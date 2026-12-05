@@ -83,6 +83,24 @@ exports.run = function (t) {
     void timers;
   }
 
+  // ── 프롬프트 전송: 본문 + 지연 Enter 분리, 끊김 시 입력 보존 ──
+  {
+    const { R, log, timers } = load();
+    R.viewId = 's1';
+    R.sendPromptWrites(R.send ? [{ data: '안녕', delayMs: 0 }, { data: '\r', delayMs: 250 }] : []);
+    t.check('첫 write 즉시 전송 + 지연 Enter 예약',
+      log.sent.length === 1 && log.sent[0].data === '안녕' && timers.length === 1 && timers[0].ms === 250);
+    timers[0].fn();
+    t.check('지연 후 Enter 전송', log.sent.length === 2 && log.sent[1].data === '\r');
+
+    // 연결 끊김: send 가 false 를 돌리면 false 반환 + 후속 Enter 미예약
+    const beforeTimers = timers.length;
+    R.send = () => false;
+    R.checkAlive = () => {};
+    const ok = R.sendPromptWrites([{ data: '보존할 글', delayMs: 0 }, { data: '\r', delayMs: 250 }]);
+    t.check('연결 끊김 시 false 반환 + 지연 Enter 미예약', ok === false && timers.length === beforeTimers);
+  }
+
   // ── 응답 없는 생성 요청은 10초 뒤 해제 ──
   {
     const src = fs.readFileSync(path.join(ROOT, 'mobile.js'), 'utf8');

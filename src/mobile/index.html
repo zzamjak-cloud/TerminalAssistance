@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#14161c">
+  <meta name="theme-color" content="#10131a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -71,42 +71,135 @@
 
     <!-- 세션 대시보드 -->
     <section id="screen-dash" class="screen hidden">
-      <header class="bar">
-        <span class="bar-title">세션</span>
-        <span id="dash-count" class="bar-sub"></span>
-        <span class="conn" id="conn-dash" title="연결 상태"></span>
-        <button id="btn-new" class="bar-btn" type="button">+ 새 세션</button>
+      <header class="bar dash-bar">
+        <div class="dash-bar-left">
+          <span class="bar-title dash-title">세션</span>
+          <span class="conn-pill">
+            <span class="conn" id="conn-dash" title="연결 상태"></span>
+            <span id="dash-count" class="bar-sub"></span>
+          </span>
+        </div>
+        <button id="btn-new" class="bar-btn primary" type="button">+ 새 세션</button>
       </header>
+      <div id="dash-summary" class="dash-summary hidden" aria-label="세션 요약"></div>
       <main id="dash-list" class="dash-list"></main>
     </section>
 
     <!-- 세션 뷰 -->
     <section id="screen-term" class="screen hidden">
-      <header class="bar">
-        <button id="btn-back" class="bar-btn icon" type="button" aria-label="목록으로">‹</button>
-        <span id="term-status" class="status-tag"></span>
-        <span id="term-title" class="bar-title ellipsis"></span>
-        <span class="conn" id="conn-term" title="연결 상태"></span>
-        <button id="btn-control" class="bar-btn" type="button" title="터미널 크기를 이 폰 화면에 맞춰 다시 그립니다. 그동안 PC 터미널은 폰 크기로 고정됩니다">최적보기</button>
-        <button id="btn-presets" class="bar-btn" type="button">프리셋</button>
+      <header class="bar term-bar">
+        <button id="btn-back" class="bar-btn icon" type="button" aria-label="목록으로">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="term-head-main">
+          <div class="term-title-row">
+            <span id="term-title" class="bar-title ellipsis"></span>
+          </div>
+          <div class="term-meta-row">
+            <span class="conn" id="conn-term" title="연결 상태"></span>
+            <span id="term-status" class="status-tag"></span>
+            <span id="term-project" class="term-project ellipsis"></span>
+          </div>
+        </div>
+        <div class="term-head-actions">
+          <button id="btn-reader" class="bar-btn compact" type="button" title="터미널 출력을 큰 글씨·줄바꿈으로 편하게 스크롤해서 봅니다">읽기</button>
+          <button id="btn-control" class="bar-btn compact" type="button" title="터미널 크기를 이 폰 화면에 맞춰 다시 그립니다. 그동안 PC 터미널은 폰 크기로 고정됩니다">최적보기</button>
+          <button id="btn-presets" class="bar-btn icon-chip" type="button" aria-label="프리셋" title="프리셋">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="btn-label">프리셋</span>
+          </button>
+        </div>
       </header>
-      <div id="term-wrap" class="term-wrap"><div id="term"></div></div>
-      <div class="keybar" id="keybar"></div>
+
+      <div id="term-stage" class="term-stage">
+        <div id="term-wrap" class="term-wrap" role="region" aria-label="터미널 출력" tabindex="0"><div id="term"></div></div>
+
+        <!-- 작은 글씨(120col 등) 안내 배너 -->
+        <div id="small-font-banner" class="small-font-banner hidden" role="status">
+          <span class="sfb-text">글씨가 작습니다 · 읽기 모드로 보세요</span>
+          <button type="button" id="sfb-open" class="sfb-btn">읽기 모드</button>
+          <button type="button" id="sfb-close" class="sfb-close" aria-label="닫기">✕</button>
+        </div>
+
+        <!-- 스크롤 위치 칩 (탭하면 빠른 이동 바 토글) -->
+        <button type="button" id="scroll-pill" class="scroll-pill hidden" aria-expanded="false" aria-controls="scroll-nav"></button>
+
+        <!-- 빠른 이동 미니바 -->
+        <div id="scroll-nav" class="scroll-nav hidden" role="toolbar" aria-label="빠른 스크롤">
+          <button type="button" data-scroll-act="top">⤒ 맨 위</button>
+          <button type="button" data-scroll-act="pgup">▲ 이전 페이지</button>
+          <button type="button" data-scroll-act="pgdn">▼ 다음 페이지</button>
+          <button type="button" data-scroll-act="bottom">⤓ 맨 아래</button>
+        </div>
+
+        <!-- 커스텀 우측 스크롤바 + 드래그 스크럽 트랙 -->
+        <div id="term-scrollbar" class="term-scrollbar hidden" aria-hidden="true">
+          <div class="term-scroll-track">
+            <div id="term-scroll-thumb" class="term-scroll-thumb"></div>
+          </div>
+          <div id="term-scrub-tip" class="term-scrub-tip hidden"></div>
+        </div>
+
+        <!-- 가로 넘침 위치 힌트 바 -->
+        <div id="term-hscroll" class="term-hscroll hidden" aria-hidden="true">
+          <div id="term-hthumb" class="term-hthumb"></div>
+        </div>
+
+        <!-- 읽기 모드 (네이티브 세로 스크롤·줄바꿈·텍스트 선택 지원 로그 리더) -->
+        <div id="term-reader" class="term-reader hidden" aria-label="읽기 모드">
+          <div class="reader-toolbar">
+            <span id="reader-meta" class="reader-meta"></span>
+            <div class="reader-tools">
+              <button type="button" id="reader-font-dec" class="reader-btn" aria-label="글꼴 작게">A-</button>
+              <button type="button" id="reader-font-inc" class="reader-btn" aria-label="글꼴 크게">A+</button>
+              <button type="button" id="reader-copy" class="reader-btn">복사</button>
+              <button type="button" id="reader-close" class="reader-btn accent">터미널</button>
+            </div>
+          </div>
+          <div id="reader-body" class="reader-body"></div>
+        </div>
+
+        <!-- 맨 아래(최신 출력) 복귀 플로팅 필 -->
+        <button type="button" id="jump-bottom" class="jump-bottom hidden">
+          <span class="jump-dot" aria-hidden="true"></span>
+          <span id="jump-bottom-text">↓ 최신으로</span>
+        </button>
+      </div>
+
+      <div class="keybar-wrap">
+        <div class="keybar" id="keybar"></div>
+        <button type="button" id="btn-scroll-nav" class="keybar-scroll-btn" aria-label="빠른 스크롤 열기" title="빠른 스크롤">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M8 9l4-4 4 4M16 15l-4 4-4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+
       <div id="upload-status" class="upload-status hidden" role="status"><span id="upload-text"></span><span class="upload-bar"><i id="upload-fill"></i></span></div>
       <form id="composer" class="composer" autocomplete="off">
         <!-- capture 를 주지 않아야 카메라·앨범 선택지가 함께 뜬다 -->
         <input type="file" id="image-input" accept="image/*" class="hidden">
-        <button type="button" id="btn-image" class="composer-icon" aria-label="이미지 첨부">📎</button>
-        <textarea id="composer-input" rows="1" placeholder="프롬프트 입력" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="send"></textarea>
-        <button type="submit" id="composer-send" class="primary">전송</button>
+        <button type="button" id="btn-image" class="composer-icon" aria-label="이미지 첨부">
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="composer-field">
+          <textarea id="composer-input" rows="1" placeholder="프롬프트 입력…" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="enter"></textarea>
+        </div>
+        <button type="submit" id="composer-send" class="composer-send" aria-label="전송" title="전송">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </form>
     </section>
   </div>
 
   <!-- 하단 시트 (새 세션 프로젝트 선택 · 프리셋) -->
   <div id="sheet-backdrop" class="sheet-backdrop hidden">
-    <div class="sheet" role="dialog" aria-modal="true">
-      <div class="sheet-head"><span id="sheet-title"></span><button id="sheet-close" class="bar-btn icon" type="button" aria-label="닫기">✕</button></div>
+    <div class="sheet" id="sheet-panel" role="dialog" aria-modal="true">
+      <div class="sheet-handle-wrap" id="sheet-handle"><span class="sheet-handle" aria-hidden="true"></span></div>
+      <div class="sheet-head">
+        <span id="sheet-title"></span>
+        <button id="sheet-close" class="bar-btn icon" type="button" aria-label="닫기">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
       <div id="sheet-body" class="sheet-body"></div>
     </div>
   </div>

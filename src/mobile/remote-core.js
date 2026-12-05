@@ -12,10 +12,15 @@ function shouldKeepChunk(chunkOff, snapOff) {
 // ── 특수키 바 ──
 const REMOTE_KEYS = {
   esc: '\x1b',
+  tab: '\t',
   ctrlc: '\x03',
   up: '\x1b[A',
   down: '\x1b[B',
-  enter: '\r'
+  left: '\x1b[D',
+  right: '\x1b[C',
+  enter: '\r',
+  pgup: '\x1b[5~',
+  pgdn: '\x1b[6~'
 };
 
 const REMOTE_KEY_BAR = [
@@ -23,7 +28,10 @@ const REMOTE_KEY_BAR = [
   { key: 'ctrlc', label: 'Ctrl+C' },
   { key: 'up', label: '↑' },
   { key: 'down', label: '↓' },
-  { key: 'enter', label: 'Enter' }
+  { key: 'enter', label: 'Enter', primary: true },
+  { key: 'tab', label: 'Tab' },
+  { key: 'left', label: '←' },
+  { key: 'right', label: '→' }
 ];
 
 function remoteKeySequence(name) {
@@ -31,24 +39,36 @@ function remoteKeySequence(name) {
 }
 
 // ── 프롬프트 입력창 ──
-// 한 줄이면 text + '\r' 단일 write (데스크톱 runPreset 실행 방식).
-// 여러 줄이면 줄바꿈이 Enter 로 읽혀 한 줄씩 제출되므로, 앱이 bracketed paste 를 켰을 때만
-// 붙여넣기로 감싸고 Enter 는 늦춘 별도 write 로 보낸다 (drafts.js deliverDraft 와 같은 이유 —
-// 붙여넣기 직후 도착한 Enter 를 TUI 가 붙여넣기의 일부로 삼킨다).
-const PROMPT_ENTER_DELAY_MS = 120;
+// 본문과 Enter(\r)는 한 줄이어도 항상 간격을 두고 분리 전송한다.
+// 데스크톱 app.js(PRESET_ENTER_DELAY_MS=250) 실측 결과, 긴 입력이나 모바일 네트워크 지터가
+// 겹칠 때 본문+\r 을 한 덩어리로 쓰면 Claude Code·Codex TUI 가 붙여넣기로 판정해 끝의 Enter 를
+// 줄바꿈으로 삼켜 즉시 실행되지 않는다. 여러 줄 + bracketed paste 일 때는 붙여넣기 시퀀스로 감싼다.
+const PROMPT_ENTER_DELAY_MS = 250;
+
+function normalizePromptText(text) {
+  return String(text || '').replace(/\r\n?/g, '\n').replace(/\s+$/g, '');
+}
 
 function buildPromptWrites(text, bracketedPaste) {
-  const body = String(text || '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+  const body = normalizePromptText(text);
   if (!body.trim()) return [];
-  if (!body.includes('\n')) return [{ data: body + '\r', delayMs: 0 }];
+  if (!body.includes('\n')) {
+    return [
+      { data: body, delayMs: 0 },
+      { data: '\r', delayMs: PROMPT_ENTER_DELAY_MS }
+    ];
+  }
   if (bracketedPaste) {
     return [
       { data: '\x1b[200~' + body.replace(/\n/g, '\r') + '\x1b[201~', delayMs: 0 },
       { data: '\r', delayMs: PROMPT_ENTER_DELAY_MS }
     ];
   }
-  // bracketed paste 를 모르는 셸 — 줄마다 실행되는 것이 xterm 붙여넣기와 같은 결과다
-  return [{ data: body.replace(/\n/g, '\r') + '\r', delayMs: 0 }];
+  // bracketed paste 를 모르는 셸 — 줄바꿈은 \r 로 바꾸고 마지막 제출 Enter 는 분리한다
+  return [
+    { data: body.replace(/\n/g, '\r'), delayMs: 0 },
+    { data: '\r', delayMs: PROMPT_ENTER_DELAY_MS }
+  ];
 }
 
 // ── 프리셋 치환 (app.js expandPresetCommand 포팅) ──
@@ -161,10 +181,21 @@ function isDoubleTap(prev, now, x, y) {
   return now - prev.t <= DOUBLE_TAP_MS && Math.hypot(x - prev.x, y - prev.y) <= DOUBLE_TAP_DIST;
 }
 
-// ── 대체 버퍼 TUI 스와이프 ──
-// Claude Code 같은 전체 화면 TUI 는 대체 버퍼라 xterm 스크롤백이 없다 — 데스크톱의 휠처럼
-// 스와이프를 TUI 로 보내야 TUI 가 자기 이전 내용을 스크롤한다. 터미널이 화면보다 커서(확대)
-// 감싸는 영역이 스크롤되는 중이면 그 끝에 닿았을 때만 TUI 로 넘긴다.
+// ── 터미널 스크롤 · 축 잠금 · 스크럽 계산 ──
+// 세로 스크롤 중 손가락이 살짝 흔들려 화면이 좌우로 밀리지 않게, 일정 거리(8px) 이동하면 축을 잠근다.
+// canScrollX 가 false 면(가로 넘침 없음) 가로 축으로 잠그지 않는다.
+const SWIPE_AXIS_THRESHOLD = 8;
+function lockSwipeAxis(totalDx, totalDy, canScrollX) {
+  const ax = Math.abs(totalDx);
+  const ay = Math.abs(totalDy);
+  if (ax < SWIPE_AXIS_THRESHOLD && ay < SWIPE_AXIS_THRESHOLD) return null;
+  if (canScrollX && ax > ay * 1.2) return 'x';
+  return 'y';
+}
+
+// 일반 버퍼·대체 버퍼 공통 스와이프 대상 결정.
+// 터미널이 화면보다 커서(확대 등) 바깥 wrap 이 먼저 스크롤될 수 있으면 그 끝에 닿을 때까지 wrap 을 움직이고,
+// 끝에 닿으면 버퍼(일반 버퍼: scrollLines, 대체 버퍼: TUI 휠)로 넘긴다.
 // deltaY: 휠 기준 부호 (양수 = 아래로 스크롤 = 손가락은 위로)
 function swipeTarget(altBuffer, deltaY, atTop, atBottom, locked) {
   if (!altBuffer) return 'native';
@@ -172,6 +203,67 @@ function swipeTarget(altBuffer, deltaY, atTop, atBottom, locked) {
   if (deltaY < 0) return atTop ? 'tui' : 'native';
   if (deltaY > 0) return atBottom ? 'tui' : 'native';
   return 'native';
+}
+
+// 일반 버퍼 터치 스크롤 대상 결정 — 바깥 wrap 세로 스크롤이 끝에 닿았을 때 xterm 버퍼로 넘긴다
+function normalSwipeTarget(deltaY, atTop, atBottom, locked) {
+  if (locked) return 'buffer';
+  if (deltaY < 0) return atTop ? 'buffer' : 'wrap';
+  if (deltaY > 0) return atBottom ? 'buffer' : 'wrap';
+  return 'wrap';
+}
+
+// xterm 버퍼의 스크롤 상태(baseY, viewportY, rows) → UI 표시용 지표
+// linesAbove: 맨 아래에서 몇 줄 위로 올라와 있는가 (0 = 최신 출력)
+// ratio: 0(맨 위) ~ 1(맨 아래), thumbRatio: 뷰포트가 전체에서 차지하는 비율
+function calcTermScrollState(baseY, viewportY, rows) {
+  const base = Math.max(0, Math.floor(Number(baseY) || 0));
+  const r = Math.max(1, Math.floor(Number(rows) || 1));
+  const vp = Math.max(0, Math.min(base, Math.floor(Number(viewportY) || 0)));
+  const totalLines = base + r;
+  const linesFromBottom = base - vp;
+  const ratio = base > 0 ? vp / base : 1;
+  const thumbRatio = Math.min(1, r / totalLines);
+  return {
+    scrollable: base > 0,
+    totalLines,
+    baseY: base,
+    viewportY: vp,
+    linesFromBottom,
+    atBottom: linesFromBottom <= 1,
+    ratio,
+    thumbRatio
+  };
+}
+
+// 스크롤바 트랙 위 터치 비율(0~1) → 이동할 목표 viewportY 줄 번호
+function scrubTargetLine(trackRatio, baseY) {
+  const base = Math.max(0, Math.floor(Number(baseY) || 0));
+  const t = Math.max(0, Math.min(1, Number(trackRatio) || 0));
+  return Math.round(t * base);
+}
+
+// 커스텀 스크롤바 썸의 높이·상단 위치(px) 계산 (최소 36px 보장)
+function calcThumbGeometry(trackHeight, thumbRatio, scrollRatio, minThumbPx) {
+  const th = Math.max(0, Number(trackHeight) || 0);
+  const minH = minThumbPx || 36;
+  if (th <= 0) return { height: minH, top: 0 };
+  const h = Math.min(th, Math.max(minH, Math.round(th * Math.max(0, Math.min(1, thumbRatio || 0)))));
+  const maxTop = Math.max(0, th - h);
+  const top = Math.round(maxTop * Math.max(0, Math.min(1, scrollRatio || 0)));
+  return { height: h, top };
+}
+
+// 읽기 모드(로그 리더) 한 줄의 시맨틱 종류 분류 — diff·프롬프트·구분선 강조용
+// 들여쓰기된 일반 마크다운 불릿('  - 항목')은 삭제 줄로 오탐하지 않도록 줄번호 diff(\d+-) 또는 0칸 diff만 구분한다
+function classifyReaderLine(line) {
+  const s = String(line || '');
+  if (/^\s*\d+\+\s|^\+(?!\+\+)/.test(s)) return 'add';
+  if (/^\s*\d+-\s|^-(?!--|\s)/.test(s)) return 'del';
+  if (/^\s*[❯>]\s/.test(s)) return 'prompt';
+  if (/^\s*[●•✓✔]\s/.test(s)) return 'bullet';
+  if (/^[─━═]{4,}|^──\s/.test(s.trim())) return 'sep';
+  return 'plain';
 }
 
 // 터치 이동 → 휠 delta (손가락이 위로 가면 양수)
