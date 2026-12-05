@@ -244,6 +244,32 @@ Object.assign(App, {
     }
     const text = dashboardTileStatusText(s.status, now, App._runStartedAt.get(s.id), App._lastChangeAt.get(s.id));
     if (tile.metaEl.textContent !== text) tile.metaEl.textContent = text;
+    if (tile.subEl && typeof App.subagentSummaryFor === 'function') {
+      const sum = App.subagentSummaryFor(s, now);
+      const warn = sum.attentionCount;
+      tile.root.classList.toggle('has-sub-warn', warn > 0);
+      const sig = sum.items.map(({ sub, info }) => `${sub.id}:${sub.name}:${info.state}:${info.attention || ''}:${info.restarts || 0}`).join('|');
+      if (tile.subSig !== sig) {
+        tile.subSig = sig;
+        tile.subEl.textContent = '';
+        tile.subEl.hidden = !sum.total;
+        for (const { sub, info } of sum.items.slice(0, 3)) {
+          const chip = document.createElement('span');
+          const cls = info.attention ? `att-${info.attention}` : `st-${info.state}`;
+          chip.className = 'dash-sub-chip ' + cls;
+          const rs = info.restarts > 0 ? ` ↻${info.restarts}` : '';
+          chip.textContent = `${sub.name || sub.id}${rs} · ${subagentStateLabel(info.state, info.attention)}`;
+          if (sub.detail) chip.title = sub.detail;
+          tile.subEl.appendChild(chip);
+        }
+        if (sum.total > 3) {
+          const more = document.createElement('span');
+          more.className = 'dash-sub-more';
+          more.textContent = `+${sum.total - 3}`;
+          tile.subEl.appendChild(more);
+        }
+      }
+    }
   },
 
   // ── 백그라운드 프로세스 섹션 — 사이드바 '백그라운드' 와 같은 목록(App._orphans)을 카드로 보여 준다.
@@ -416,8 +442,11 @@ Object.assign(App, {
     // 상태 태그 대신 '얼마나 됐는지'를 쓴다 — 상태는 점과 카드 색이 이미 말한다
     const meta = document.createElement('div');
     meta.className = 'dash-meta';
+    const subEl = document.createElement('div');
+    subEl.className = 'dash-subagents';
+    subEl.hidden = true;
 
-    tile.append(head, meta);
+    tile.append(head, meta, subEl);
     // 클릭 = 그 세션으로 전환 (대시보드는 읽기 전용이므로 전환 후 닫는다)
     tile.onclick = () => {
       App.closeDashboard();
@@ -428,7 +457,7 @@ Object.assign(App, {
       ev.preventDefault();
       App.showDashboardTileMenu(ev, s.id);
     };
-    App._dashTiles.set(s.id, { root: tile, nameEl: name, metaEl: meta, status: null });
+    App._dashTiles.set(s.id, { root: tile, nameEl: name, metaEl: meta, subEl, subSig: '', status: null });
     return tile;
   },
 

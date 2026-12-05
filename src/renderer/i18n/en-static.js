@@ -20,6 +20,7 @@ Object.assign((window.I18N_DICT = window.I18N_DICT || { en: {} }).en, {
   '탐색기 토글 (Cmd/Ctrl+O)': 'Toggle explorer (Cmd/Ctrl+O)',
   '도움말 — 단축키·터미널·Git 명령어': 'Help — shortcuts, terminal, Git commands',
   '클릭 시 허가 대기 중인 세션으로 이동': 'Click to jump to a session awaiting permission',
+  '클릭 시 서브 에이전트가 있는 세션으로 이동': 'Click to jump to a session with subagents',
   '코덱스 남은 사용량': 'Codex remaining usage',
   'Claude Code 남은 사용량': 'Claude Code remaining usage',
   'Antigravity 남은 사용량': 'Antigravity remaining usage',

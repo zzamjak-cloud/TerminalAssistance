@@ -24,6 +24,7 @@
     </div>
     <div id="topbar-actions">
       <div id="waiting-indicator" class="hidden" title="클릭 시 허가 대기 중인 세션으로 이동"></div>
+      <div id="subagent-indicator" class="hidden" title="클릭 시 서브 에이전트가 있는 세션으로 이동"></div>
       <span id="panel-codex" class="hidden" title="코덱스 남은 사용량"></span>
       <span id="panel-claude" class="hidden" title="Claude Code 남은 사용량"></span>
       <span id="panel-antigravity" class="hidden" title="Antigravity 남은 사용량"></span>
@@ -166,6 +167,7 @@
   <script src="sidebar.js"></script>
   <!-- app.js 가 App 을 정의하고, 아래 파일들이 Object.assign 으로 영역별 메서드를 붙인다 -->
   <script src="app.js"></script>
+  <script src="subagents.js"></script>
   <script src="worktree.js"></script>
   <script src="session-restore.js"></script>
   <script src="context-warn.js"></script>

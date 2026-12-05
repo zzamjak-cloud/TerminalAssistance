@@ -234,11 +234,13 @@ export const TerminalAssistanceStatus = async () => {
   const tab = process.env.TA_SESSION_ID;
   if (!tab || !/^[A-Za-z0-9_-]+$/.test(tab)) return {};
   const dir = path.join(os.homedir(), ".terminal-assistance", "hooks", "state");
+  const subDir = path.join(os.homedir(), ".terminal-assistance", "hooks", "subagents", tab);
   const file = path.join(dir, tab + ".json");
   const busy = new Set();
   const asking = new Map(); // 허가 요청 id → 세션 id
-  const children = new Set();
+  const children = new Map(); // 자식 세션 id → { name, startedAt }
   let main = "";
+  const safeId = (s) => String(s || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 128);
   const write = () => {
     const state = asking.size ? "waiting" : busy.size ? "busy" : "done";
     try {
@@ -248,6 +250,27 @@ export const TerminalAssistanceStatus = async () => {
       fs.renameSync(tmp, file);
     } catch {}
   };
+  const writeSub = (sid, state) => {
+    const id = safeId(sid);
+    if (!id || !children.has(sid)) return;
+    const meta = children.get(sid);
+    try {
+      fs.mkdirSync(subDir, { recursive: true });
+      const sf = path.join(subDir, id + ".json");
+      const tmp = sf + ".tmp." + process.pid;
+      const now = Date.now();
+      fs.writeFileSync(tmp, JSON.stringify({
+        id, name: meta.name || id, role: "subagent", state, detail: "",
+        startedAt: meta.startedAt || now, updatedAt: now, source: "opencode",
+      }));
+      fs.renameSync(tmp, sf);
+    } catch {}
+  };
+  const removeSub = (sid) => {
+    const id = safeId(sid);
+    if (!id) return;
+    try { fs.unlinkSync(path.join(subDir, id + ".json")); } catch {}
+  };
   // 이어하기 대상 = 가장 최근에 일한 최상위 세션 (/new 로 새 대화를 열면 그쪽으로 바뀐다)
   const note = (sid) => {
     if (sid && !children.has(sid) && /^[A-Za-z0-9_-]+$/.test(sid)) main = sid;
@@ -256,6 +279,7 @@ export const TerminalAssistanceStatus = async () => {
   // (SIGINT 처리기는 opencode 자신의 Ctrl+C 처리를 가릴 수 있어 걸지 않는다)
   process.on("exit", () => {
     try { fs.unlinkSync(file); } catch {}
+    try { fs.rmSync(subDir, { recursive: true, force: true }); } catch {}
   });
   return {
     event: async ({ event }) => {
@@ -265,32 +289,56 @@ export const TerminalAssistanceStatus = async () => {
         switch (event.type) {
           case "session.created":
           case "session.updated":
-            if (info.parentID) children.add(info.id);
+            if (info.parentID && info.id) {
+              const prev = children.get(info.id);
+              children.set(info.id, {
+                name: info.title || (prev && prev.name) || info.id,
+                startedAt: (prev && prev.startedAt) || Date.now(),
+              });
+              if (event.type === "session.created") writeSub(info.id, "running");
+            }
             return;
           case "session.status": {
             const t = p.status && p.status.type;
             if (t === "busy" || t === "retry") {
               note(p.sessionID);
               busy.add(p.sessionID);
+              if (children.has(p.sessionID)) writeSub(p.sessionID, "running");
             }
-            else if (t === "idle") busy.delete(p.sessionID);
+            else if (t === "idle") {
+              busy.delete(p.sessionID);
+              if (children.has(p.sessionID)) writeSub(p.sessionID, "idle");
+            }
             else return;
             break;
           }
           case "session.idle":
             busy.delete(p.sessionID);
             for (const [k, s] of asking) if (s === p.sessionID) asking.delete(k);
+            if (children.has(p.sessionID)) writeSub(p.sessionID, "idle");
             break;
           case "permission.asked":
           case "permission.updated":
             asking.set(p.id || p.requestID || p.sessionID, p.sessionID);
+            if (children.has(p.sessionID)) writeSub(p.sessionID, "waiting");
             break;
-          case "permission.replied":
-            asking.delete(p.requestID || p.permissionID || p.id);
+          case "permission.replied": {
+            const reqId = p.requestID || p.permissionID || p.id;
+            const targetSid = asking.get(reqId);
+            asking.delete(reqId);
+            if (targetSid && children.has(targetSid)) writeSub(targetSid, busy.has(targetSid) ? "running" : "idle");
             break;
+          }
           case "session.deleted":
+            if (children.has(info.id)) {
+              children.delete(info.id);
+              busy.delete(info.id);
+              removeSub(info.id);
+              break;
+            }
             if (info.id === main) {
               try { fs.unlinkSync(file); } catch {}
+              try { fs.rmSync(subDir, { recursive: true, force: true }); } catch {}
               return;
             }
             return;
@@ -335,11 +383,14 @@ pub fn status() -> Value {
     })
 }
 
-/// 앱 업데이트로 수신기 스크립트가 바뀌었을 수 있다 — 설치된 연동이 있으면 다시 쓴다
+/// 앱 업데이트로 수신기 스크립트·플러그인이 바뀌었을 수 있다 — 설치된 연동이 있으면 다시 쓴다
 pub fn refresh_script() {
     if let Ok(home) = home() {
         if gemini_installed(&home) || copilot_installed(&home) {
             let _ = write_script(&home);
+        }
+        if opencode_installed(&home) {
+            let _ = install_opencode(&home);
         }
     }
 }

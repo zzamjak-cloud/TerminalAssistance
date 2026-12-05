@@ -20,6 +20,11 @@ ta — Terminal Assistance 탭 조작 / control Terminal Assistance tabs
                                             대기 (기본 done, 1800초) / wait (exit 0 ok, 3 timeout)
                                             ready=입력 받을 준비됨(프롬프트 전에) done=보낸 프롬프트 처리 끝
                                             agent=에이전트 실행됨 waiting=허가 대기(입력 대기 아님)
+  ta subagent set <id> [--state running|idle|waiting|done|error] [--name N] [--role R] [--detail D] [--restart] [--restarts N]
+                                            현재 탭의 서브 에이전트 상태 기록 / report subagent status
+  ta subagent remove <id>                   서브 에이전트 항목 제거 / remove a subagent entry
+  ta subagent clear [--done-only]           서브 에이전트 목록 비우기 / clear subagent entries
+  ta subagent list                          현재 탭의 서브 에이전트 목록 (JSON) / list subagents
   ta mcp                                    MCP stdio 서버 / MCP stdio server
 ";
 
@@ -109,6 +114,21 @@ pub fn run(args: Vec<String>) -> i32 {
         print!("{USAGE}");
         return 0;
     }
+    // `ta subagent` 는 파일 기반 훅 저장소를 직접 쓰므로 TA_API 없이 TA_SESSION_ID 만 있어도 동작한다
+    if cmd == "subagent" {
+        return match crate::hooks::home().and_then(|h| cmd_subagent_in(&h, &args[1..])) {
+            Ok(out) => {
+                if !out.is_empty() {
+                    println!("{out}");
+                }
+                0
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                1
+            }
+        };
+    }
     let (Ok(base), Ok(token)) = (std::env::var("TA_API"), std::env::var("TA_TOKEN")) else {
         // MCP 는 user 범위로 등록돼 탭 밖에서도 뜬다 — 서버를 죽이지 않고 도구 오류로 안내한다
         if cmd == "mcp" {
@@ -188,6 +208,81 @@ fn pretty(v: &Value) -> String {
 fn cmd_list(api: &dyn Api) -> Result<(), ApiError> {
     println!("{}", pretty(&api.call("GET", "/v1/sessions", None)?));
     Ok(())
+}
+
+/// 커스텀 감시 훅 등에서 현재 탭의 서브 에이전트 상태를 보고·정리한다.
+/// 반환 문자열이 비어 있지 않으면 호출측이 stdout 에 출력한다.
+fn cmd_subagent_in(home: &std::path::PathBuf, args: &[String]) -> Result<String, String> {
+    let sub = args.first().map(String::as_str).unwrap_or("");
+    let rest = if args.len() > 1 { &args[1..] } else { &[] };
+    let resolve_session = |flags: &[(String, String)]| -> Result<String, String> {
+        let sid = flag(flags, "--session")
+            .map(str::to_string)
+            .or_else(|| std::env::var("TA_SESSION_ID").ok())
+            .unwrap_or_default();
+        if !crate::hooks::valid_safe_id(&sid) {
+            return Err("missing or invalid TA_SESSION_ID (pass --session <id> or run inside a Terminal Assistance tab)".into());
+        }
+        Ok(sid)
+    };
+    match sub {
+        "set" => {
+            let bump_restart = rest.iter().any(|a| a == "--restart");
+            let filtered: Vec<String> = rest.iter().filter(|a| *a != "--restart").cloned().collect();
+            let (flags, pos) = split_flags(&filtered, &["--state", "--name", "--role", "--detail", "--restarts", "--source", "--session"])?;
+            let id = pos.first().map(String::as_str).unwrap_or("");
+            if !crate::hooks::valid_safe_id(id) {
+                return Err("missing or invalid subagent id".into());
+            }
+            let sid = resolve_session(&flags)?;
+            let state = flag(&flags, "--state").unwrap_or("running");
+            let source = flag(&flags, "--source").unwrap_or("custom");
+            let restarts_override = flag(&flags, "--restarts")
+                .map(|v| v.parse::<u32>().map_err(|_| "--restarts must be a non-negative integer".to_string()))
+                .transpose()?;
+            let info = crate::hooks::write_subagent_in(
+                home,
+                &sid,
+                id,
+                state,
+                flag(&flags, "--name"),
+                flag(&flags, "--role"),
+                flag(&flags, "--detail"),
+                restarts_override,
+                bump_restart,
+                source,
+            )?;
+            Ok(pretty(&json!(info)))
+        }
+        "remove" => {
+            let (flags, pos) = split_flags(rest, &["--session"])?;
+            let id = pos.first().map(String::as_str).unwrap_or("");
+            if !crate::hooks::valid_safe_id(id) {
+                return Err("missing or invalid subagent id".into());
+            }
+            let sid = resolve_session(&flags)?;
+            crate::hooks::remove_subagent_in(home, &sid, id)?;
+            Ok(String::new())
+        }
+        "clear" => {
+            let done_only = rest.iter().any(|a| a == "--done-only");
+            let filtered: Vec<String> = rest.iter().filter(|a| *a != "--done-only").cloned().collect();
+            let (flags, _) = split_flags(&filtered, &["--session"])?;
+            let sid = resolve_session(&flags)?;
+            crate::hooks::clear_subagents_in(home, &sid, done_only)?;
+            Ok(String::new())
+        }
+        "list" => {
+            let (flags, _) = split_flags(rest, &["--session"])?;
+            let sid = resolve_session(&flags)?;
+            let mut sig = None;
+            let root = crate::hooks::hooks_dir(home).join("subagents");
+            let map = crate::hooks::read_subagents_in(&root, &mut sig).unwrap_or_default();
+            let list = map.get(&sid).cloned().unwrap_or_default();
+            Ok(pretty(&json!(list)))
+        }
+        _ => Err("usage: ta subagent <set|remove|clear|list> ...".into()),
+    }
 }
 
 fn cmd_new(api: &dyn Api, args: &[String]) -> Result<(), ApiError> {
@@ -642,5 +737,48 @@ mod tests {
 
         let r = handle_message(&api, &json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"nope"}})).unwrap();
         assert_eq!(r["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn subagent_cli_수명주기() {
+        let home = std::env::temp_dir().join(format!("ta-cli-sub-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+
+        let out = cmd_subagent_in(&home, &s(&["set", "w1", "--session", "s9", "--state", "running", "--name", "Worker 1", "--detail", "스캔"])).unwrap();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!((v["id"].as_str(), v["name"].as_str(), v["state"].as_str()), (Some("w1"), Some("Worker 1"), Some("running")));
+
+        let out2 = cmd_subagent_in(&home, &s(&["set", "w1", "--session", "s9", "--state", "done"])).unwrap();
+        let v2: Value = serde_json::from_str(&out2).unwrap();
+        assert_eq!(v2["name"], "Worker 1");
+        assert_eq!(v2["startedAt"], v["startedAt"]);
+        assert_eq!(v2["restarts"], 0);
+
+        // 종료된 w1 을 다시 running 으로 전환하면 restarts 가 자동 증가하고 --restart 도 동작
+        let out3 = cmd_subagent_in(&home, &s(&["set", "w1", "--session", "s9", "--state", "running", "--detail", "재시작"])).unwrap();
+        let v3: Value = serde_json::from_str(&out3).unwrap();
+        assert_eq!(v3["restarts"], 1);
+        let out4 = cmd_subagent_in(&home, &s(&["set", "w1", "--session", "s9", "--state", "running", "--restart"])).unwrap();
+        let v4: Value = serde_json::from_str(&out4).unwrap();
+        assert_eq!(v4["restarts"], 2);
+        cmd_subagent_in(&home, &s(&["set", "w1", "--session", "s9", "--state", "done"])).unwrap();
+
+        cmd_subagent_in(&home, &s(&["set", "w2", "--session", "s9", "--state", "idle", "--name", "Worker 2"])).unwrap();
+        let listed: Value = serde_json::from_str(&cmd_subagent_in(&home, &s(&["list", "--session", "s9"])).unwrap()).unwrap();
+        assert_eq!(listed.as_array().unwrap().len(), 2);
+
+        cmd_subagent_in(&home, &s(&["clear", "--done-only", "--session", "s9"])).unwrap();
+        let listed2: Value = serde_json::from_str(&cmd_subagent_in(&home, &s(&["list", "--session", "s9"])).unwrap()).unwrap();
+        assert_eq!(listed2.as_array().unwrap().len(), 1);
+        assert_eq!(listed2[0]["id"], "w2");
+
+        cmd_subagent_in(&home, &s(&["remove", "w2", "--session", "s9"])).unwrap();
+        let listed3: Value = serde_json::from_str(&cmd_subagent_in(&home, &s(&["list", "--session", "s9"])).unwrap()).unwrap();
+        assert!(listed3.as_array().unwrap().is_empty());
+
+        assert!(cmd_subagent_in(&home, &s(&["set", "../evil", "--session", "s9"])).is_err());
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

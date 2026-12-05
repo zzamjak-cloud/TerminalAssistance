@@ -61,6 +61,11 @@ fn get_state(store: StoreState, ptys: State<PtyManager>) -> serde_json::Value {
     })
 }
 
+#[tauri::command]
+fn list_subagents(ptys: State<PtyManager>) -> std::collections::HashMap<String, Vec<hooks::SubagentInfo>> {
+    ptys.list_subagents()
+}
+
 // ── 시스템 CPU·메모리 현황 (헤더 표시용) ──
 type MemState = Mutex<sysinfo::System>;
 
@@ -1518,6 +1523,9 @@ fn main() {
             hooks::hook_prompt,
             hooks::set_claude_hooks,
             hooks::set_codex_hooks,
+            hooks::clear_subagents,
+            hooks::remove_subagent,
+            list_subagents,
             agent_hooks::set_agent_hooks,
             remote::remote_get_config,
             remote::remote_set_config,

@@ -306,6 +306,7 @@ pub struct PtyManager {
     chans: Mutex<HashMap<String, Arc<SessionChan>>>,
     events: broadcast::Sender<PtyEvent>,
     controls: Mutex<HashMap<String, Control>>,
+    subagents: Arc<Mutex<HashMap<String, Vec<crate::hooks::SubagentInfo>>>>,
 }
 
 fn default_shell(override_shell: &str) -> String {
@@ -615,7 +616,13 @@ impl PtyManager {
             chans: Mutex::new(HashMap::new()),
             events: broadcast::channel(EVENT_CAP).0,
             controls: Mutex::new(HashMap::new()),
+            subagents: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// 현재 세션별 서브 에이전트 스냅샷 (초기 부팅·리로드 시 조회용)
+    pub fn list_subagents(&self) -> HashMap<String, Vec<crate::hooks::SubagentInfo>> {
+        plock(&self.subagents).clone()
     }
 
     /// 원격 서버·푸시용 세션 이벤트 구독
@@ -628,16 +635,22 @@ impl PtyManager {
     /// 우선순위: Waiting > Running(출력) > Done/Idle — waiting 중에도 스피너 출력이 나오므로.
     pub fn start_status_thread(&self, app: AppHandle) {
         let metas = Arc::clone(&self.metas);
+        let subagents = Arc::clone(&self.subagents);
         let events = self.events.clone();
         std::thread::spawn(move || {
             let mut hook_mtime: Option<std::time::SystemTime> = None;
             let mut hook_states: std::collections::HashMap<String, crate::hooks::HookState> =
                 std::collections::HashMap::new();
+            let mut sub_sig: Option<u64> = None;
+            let mut raw_subagents: HashMap<String, Vec<crate::hooks::SubagentInfo>> = HashMap::new();
             loop {
                 std::thread::sleep(Duration::from_millis(500));
                 // 훅 상태 파일 재로딩 — 디렉토리 mtime 이 그대로면 캐시 재사용
                 if let Some(fresh) = crate::hooks::read_states(&mut hook_mtime) {
                     hook_states = fresh;
+                }
+                if let Some(fresh_subs) = crate::hooks::read_subagents(&mut sub_sig) {
+                    raw_subagents = fresh_subs;
                 }
                 let mut changed: Vec<(String, Status, u128)> = Vec::new();
                 {
@@ -702,6 +715,27 @@ impl PtyManager {
                 }
                 for (id, status, busy_ms) in changed {
                     emit_status(&app, &events, &id, status, busy_ms);
+                }
+                // 살아 있는 세션에 속한 서브 에이전트 스냅샷 — 변동이 있을 때만 화면에 브로드캐스트
+                let filtered_subs: HashMap<String, Vec<crate::hooks::SubagentInfo>> = {
+                    let map = plock(&metas);
+                    raw_subagents
+                        .iter()
+                        .filter(|(sid, list)| !list.is_empty() && map.get(*sid).is_some_and(|m| !m.exited))
+                        .map(|(sid, list)| (sid.clone(), list.clone()))
+                        .collect()
+                };
+                let subs_changed = {
+                    let mut guard = plock(&subagents);
+                    if *guard != filtered_subs {
+                        *guard = filtered_subs.clone();
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if subs_changed {
+                    let _ = app.emit("ta:subagents", &filtered_subs);
                 }
                 let waiting: Vec<String> = {
                     let map = plock(&metas);
@@ -1056,6 +1090,7 @@ impl PtyManager {
         }
         plock(&self.ios).remove(id);
         plock(&self.metas).remove(id);
+        plock(&self.subagents).remove(id);
         // 보유 중이던 세션이 닫히면 원격·데스크톱 배너가 남지 않게 해제를 알린다
         if let Some(c) = plock(&self.controls).remove(id) {
             let (cols, rows) = c.desktop;

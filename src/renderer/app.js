@@ -21,6 +21,7 @@ const App = {
     sessions: [],   // { id, projectId, title, status, cwd }
     activeId: null,
     agentTree: {},  // { 자식 세션 id: 부모 세션 id } — 에이전트가 띄운 탭
+    subagents: {},  // { 세션 id: SubagentInfo[] } — 세션 안에서 백그라운드로 도는 서브 에이전트
     platform: '',   // 백엔드가 알려주는 OS (windows | macos | linux)
     branches: {},   // sessionId → git 브랜치명 (헤더 표시용, 2초 폴링)
     gitRemote: {},  // cwd → { branch, hasUpstream, behind, ahead, fetchFailed } | null(=git 저장소 아님)
@@ -74,6 +75,15 @@ const App = {
     });
     const initialTree = await ta.agentTree().catch(() => ({})) || {};
     if (!treeEventSeen) App.state.agentTree = initialTree;
+    // 세션 내부 백그라운드 서브 에이전트 상태 — 구독을 먼저 걸고 현재 스냅샷을 읽는다
+    let subagentsEventSeen = false;
+    await ta.onSubagents((map) => {
+      subagentsEventSeen = true;
+      if (booted && App.setSubagents) App.setSubagents(map || {});
+      else App.state.subagents = map || {};
+    });
+    const initialSubagents = await ta.listSubagents().catch(() => ({})) || {};
+    if (!subagentsEventSeen) App.state.subagents = initialSubagents;
     const st = await ta.getState();
     Object.assign(App.state, {
       projects: st.projects, presets: st.presets, recipes: st.recipes || [], settings: st.settings, sessions: st.sessions,
@@ -123,6 +133,7 @@ const App = {
       App.noteStatusForDashboard(sessionId, status); // 진행 시작 시각 기록 + 열려 있으면 즉시 갱신
       updateSessionStatus(s); // 전체 재구축 대신 해당 행만 갱신 (호버·드래그 유지)
       App.refreshPickerStatus(s); // 피커·패널 헤더의 상태 태그만 최신화 (단일 화면 헤더 포함)
+      if (App.renderPaneSubagents) App.renderPaneSubagents();
       App.renderTopbar();
       App.renderComposerQueue(); // 보이는 패널 전부의 예약 목록 갱신
     });
@@ -241,6 +252,9 @@ const App = {
     // 자동 업데이트 확인 (백그라운드 — 실패는 조용히 무시, 6시간마다 재확인) + 종료 확인 수신
     App.initUpdateUI();
     App.initOrphans();
+    if (App.syncSubagentTimer) App.syncSubagentTimer();
+    if (App.renderSubagentIndicator) App.renderSubagentIndicator();
+    if (App.renderPaneSubagents) App.renderPaneSubagents();
 
     booted = true;
     for (const info of createdDuringBoot.splice(0)) void App.adoptRemoteSession(info);
@@ -829,6 +843,7 @@ const App = {
     const wi = document.getElementById('waiting-indicator');
     wi.classList.toggle('hidden', !waiting.length);
     if (waiting.length) wi.textContent = tr('허가 대기 {n}', { n: waiting.length });
+    if (App.renderSubagentIndicator) App.renderSubagentIndicator();
     const el = document.getElementById('active-info');
     // 분할 중에는 패널마다 헤더 바(상태·프로젝트명 — 세션명 ⎇브랜치)가 따로 붙으므로
     // 루트 헤더의 활성 세션 표기는 생략한다 — 같은 정보를 두 곳에 중복해 두지 않는다.

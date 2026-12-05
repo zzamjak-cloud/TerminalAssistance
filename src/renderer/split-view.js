@@ -374,6 +374,7 @@ Object.assign(App, {
     App.renderSplitMenu();
     App.renderPanePickers();
     App.renderPanePresets();
+    if (App.renderPaneSubagents) App.renderPaneSubagents();
   },
 
   // 모드 아이콘 — 테두리 사각형 + 열·행 경계선. 8종을 같은 규칙으로 그린다.

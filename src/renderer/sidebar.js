@@ -181,7 +181,8 @@ function startSessionTitleRename(id, restore) {
 // 허가 대기로 들어가거나 빠지는 전이는 상단 바로가기 목록도 바뀌므로 전체를 다시 그린다.
 function updateSessionStatus(s) {
   const row = document.querySelector(`#project-list .session-row[data-sid="${s.id}"]`);
-  if (!row || row.dataset.status === 'waiting' || s.status === 'waiting') { renderSidebar(); return; }
+  const hasSubs = typeof App.subagentsFor === 'function' && App.subagentsFor(s.id).length > 0;
+  if (!row || hasSubs || row.dataset.status === 'waiting' || s.status === 'waiting') { renderSidebar(); return; }
   row.dataset.status = s.status;
   row.className = sessionRowClass(s, App.state.activeId);
   const tag = row.querySelector('.status-tag');
@@ -244,9 +245,107 @@ function renderSidebar() {
   list.textContent = '';
   const { projects, sessions, activeId } = App.state;
 
-  // 에이전트가 띄운 세션은 부모 아래에 들여 쓴다 — 같은 프로젝트 그룹 안에서만
+  // 에이전트가 띄운 세션은 부모 아래에 들여 쓰고, 세션 내부 서브 에이전트도 바로 아래에 펼친다
   const orderedRows = (list) => orderSessionsWithAgentChildren(list, App.state.agentTree);
-  const sessionRow = (s, depth = 0, parent = null) => {
+  const renderSubagentList = (s, summary, depth) => {
+    if (!summary || !summary.total) return null;
+    // 터미널 상단 패널에 1줄씩 전부 표시되므로 사이드바는 기본 접힘(배지 클릭 시 펼침)으로 유지한다
+    if (!App._sidebarSubagentsExpanded || !App._sidebarSubagentsExpanded.has(s.id)) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'subagent-list';
+    if (depth) wrap.style.marginLeft = (26 + depth * 12) + 'px';
+
+    for (const { sub, info } of summary.items) {
+      const item = document.createElement('div');
+      const cls = info.attention ? `att-${info.attention}` : `st-${info.state}`;
+      item.className = 'subagent-row ' + cls;
+      const tipParts = [sub.name || sub.id];
+      if (sub.role && sub.role !== sub.name) tipParts.push(sub.role);
+      if (sub.detail) tipParts.push(sub.detail);
+      if (sub.source) tipParts.push(`[${sub.source}]`);
+      if (info.sinceUpdateMs > 0) tipParts.push(tr('갱신 {t} 전', { t: formatSubagentAge(info.sinceUpdateMs) }));
+      item.title = tipParts.join(' · ');
+
+      const dot = document.createElement('span');
+      dot.className = 'subagent-dot ' + cls;
+      item.appendChild(dot);
+
+      const main = document.createElement('span');
+      main.className = 'subagent-name';
+      main.textContent = sub.name || sub.id;
+      item.appendChild(main);
+
+      if (sub.detail) {
+        const det = document.createElement('span');
+        det.className = 'subagent-detail';
+        det.textContent = sub.detail;
+        item.appendChild(det);
+      }
+
+      const age = document.createElement('span');
+      age.className = 'subagent-age';
+      age.textContent = formatSubagentAge(info.state === 'running' ? info.elapsedMs : info.sinceUpdateMs);
+      item.appendChild(age);
+
+      const tag = document.createElement('span');
+      tag.className = 'subagent-tag ' + cls;
+      tag.textContent = subagentStateLabel(info.state, info.attention);
+      item.appendChild(tag);
+
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'subagent-rm';
+      rm.textContent = '✕';
+      rm.title = tr('이 서브 에이전트 항목 숨기기');
+      rm.onclick = (e) => {
+        e.stopPropagation();
+        void App.removeSessionSubagent(s.id, sub.id);
+      };
+      item.appendChild(rm);
+
+      item.onclick = (e) => {
+        e.stopPropagation();
+        if (s.id !== App.state.activeId) App.activateSession(s.id);
+      };
+      wrap.appendChild(item);
+    }
+
+    // 메인이 쉬고 있는데 완료·유휴·방치 서브 에이전트가 있으면 '메인 깨우기' 버튼 제공
+    const mainIdle = s.status === 'idle' || s.status === 'done';
+    const hasWakeTarget = summary.stalled > 0 || summary.idle > 0 || summary.done > 0 || summary.hung > 0;
+    const hasDone = summary.done > 0;
+    if ((mainIdle && hasWakeTarget) || hasDone) {
+      const bar = document.createElement('div');
+      bar.className = 'subagent-actions';
+      if (mainIdle && hasWakeTarget) {
+        const wake = document.createElement('button');
+        wake.type = 'button';
+        wake.className = 'subagent-act-btn' + (summary.stalled > 0 || summary.hung > 0 ? ' warn' : '');
+        wake.textContent = tr('↻ 메인 깨우기');
+        wake.title = tr('메인 에이전트에 서브 에이전트 상태를 확인하라는 프롬프트를 보냅니다');
+        wake.onclick = (e) => {
+          e.stopPropagation();
+          App.wakeupSessionSubagents(s.id);
+        };
+        bar.appendChild(wake);
+      }
+      if (hasDone) {
+        const clr = document.createElement('button');
+        clr.type = 'button';
+        clr.className = 'subagent-act-btn';
+        clr.textContent = tr('완료 정리');
+        clr.title = tr('완료된 서브 에이전트 항목만 목록에서 지웁니다');
+        clr.onclick = (e) => {
+          e.stopPropagation();
+          void App.clearSessionSubagents(s.id, true);
+        };
+        bar.appendChild(clr);
+      }
+      wrap.appendChild(bar);
+    }
+    return wrap;
+  };
+  const sessionRow = (s, depth = 0, parent = null, summary = null) => {
     const row = document.createElement('div');
     row.className = sessionRowClass(s, activeId) + (depth ? ' agent-child' : '');
     if (depth) row.style.marginLeft = (depth * 12) + 'px';
@@ -262,6 +361,20 @@ function renderSidebar() {
       b.textContent = '↳ ' + parent.title;
       b.title = tr('{name} 이(가) 띄움', { name: parent.title });
       row.appendChild(b);
+    }
+    if (summary && summary.total > 0) {
+      const sb = document.createElement('button');
+      sb.type = 'button';
+      const warnCount = summary.attentionCount;
+      const expanded = App._sidebarSubagentsExpanded && App._sidebarSubagentsExpanded.has(s.id);
+      sb.className = 'subagent-badge' + (warnCount > 0 ? ' warn' : '');
+      sb.textContent = warnCount > 0 ? `⚠ ${warnCount}/${summary.total}` : tr('서브 {n}', { n: summary.total });
+      sb.title = expanded ? tr('서브 에이전트 목록 접기') : tr('서브 에이전트 목록 펼치기');
+      sb.onclick = (e) => {
+        e.stopPropagation();
+        App.toggleSubagentsFold(s.id);
+      };
+      row.appendChild(sb);
     }
     // 재시작으로 되살린 세션은 아직 아무것도 돌지 않았음을 알린다 (첫 입력·실행 시 사라짐)
     if (App._restoredSessions && App._restoredSessions.has(s.id)) {
@@ -369,7 +482,13 @@ function renderSidebar() {
     row.title = tr('홈 디렉토리에서 여는 일반 터미널');
     box.appendChild(row);
     if (!folded) {
-      for (const o of orderedRows(orphans)) box.appendChild(sessionRow(o.session, o.depth, o.parent));
+      const now = Date.now();
+      for (const o of orderedRows(orphans)) {
+        const sum = typeof App.subagentSummaryFor === 'function' ? App.subagentSummaryFor(o.session, now) : null;
+        box.appendChild(sessionRow(o.session, o.depth, o.parent, sum));
+        const subEl = renderSubagentList(o.session, sum, o.depth);
+        if (subEl) box.appendChild(subEl);
+      }
     }
     list.appendChild(box);
   }
@@ -491,7 +610,13 @@ function renderSidebar() {
     box.appendChild(row);
 
     if (!folded) {
-      for (const o of orderedRows(mySessions)) box.appendChild(sessionRow(o.session, o.depth, o.parent));
+      const now = Date.now();
+      for (const o of orderedRows(mySessions)) {
+        const sum = typeof App.subagentSummaryFor === 'function' ? App.subagentSummaryFor(o.session, now) : null;
+        box.appendChild(sessionRow(o.session, o.depth, o.parent, sum));
+        const subEl = renderSubagentList(o.session, sum, o.depth);
+        if (subEl) box.appendChild(subEl);
+      }
     }
     list.appendChild(box);
   }

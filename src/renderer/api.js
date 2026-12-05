@@ -87,6 +87,10 @@
     setAgentHooks: (agent, enable) => invoke('set_agent_hooks', { agent, enable }),
     // UserPromptSubmit 훅이 마지막으로 받은 프롬프트 { hooked, id, prompt } (예약 큐 전송 확정용)
     hookPrompt: (sessionId) => invoke('hook_prompt', { sessionId }),
+    // 세션별 백그라운드 서브 에이전트 상태 목록 { [sessionId]: SubagentInfo[] }
+    listSubagents: () => invoke('list_subagents'),
+    clearSubagents: (sessionId, doneOnly) => invoke('clear_subagents', { sessionId, doneOnly: !!doneOnly }),
+    removeSubagent: (sessionId, subagentId) => invoke('remove_subagent', { sessionId, subagentId }),
 
     createSession: (projectId) => invoke('create_session', { projectId: projectId || null }),
     // Claude Code 가 저장해 둔 세션 목록 (cwd 기준) — [{ id, mtimeMs, preview }]
@@ -236,6 +240,7 @@
     agentMcpRegisterCodex: (enable) => invoke('agent_mcp_register_codex', { enable }),
     agentTree: () => invoke('agent_tree'),
     onAgentTree: (cb) => listen('ta:agent-tree', (e) => cb(e.payload)),
+    onSubagents: (cb) => listen('ta:subagents', (e) => cb(e.payload)),
     onSessionCreated: (cb) => listen('ta:session-created', (e) => cb(e.payload)),
     // 원격 제어권 변화 { id, holder: deviceId|null, deviceName, cols, rows }
     onRemoteControl: (cb) => listen('ta:remote-control', (e) => cb(e.payload)),
