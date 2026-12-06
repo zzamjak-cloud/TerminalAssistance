@@ -244,6 +244,31 @@ Object.assign(App, {
     }
     const text = dashboardTileStatusText(s.status, now, App._runStartedAt.get(s.id), App._lastChangeAt.get(s.id));
     if (tile.metaEl.textContent !== text) tile.metaEl.textContent = text;
+    if (tile.ctxEl) {
+      const st = typeof App.contextStatsFor === 'function' ? App.contextStatsFor(s.id) : null;
+      const cSig = st && st.mainCurrent > 0
+        ? `${st.mainCurrent}:${st.mainPct}:${st.level}:${st.mainCacheHitPct}:${st.subCount}:${st.subTotalAll}`
+        : '';
+      if (tile.ctxSig !== cSig) {
+        tile.ctxSig = cSig;
+        if (!cSig || typeof formatTokens !== 'function') {
+          tile.ctxEl.hidden = true;
+          tile.ctxEl.textContent = '';
+        } else {
+          tile.ctxEl.hidden = false;
+          tile.ctxEl.className = 'dash-ctx lv-' + st.level;
+          tile.ctxEl.textContent = st.mainPct !== null ? `${st.mainPct}%` : formatTokens(st.mainCurrent);
+          const tips = [
+            st.window
+              ? tr('컨텍스트 {cur} / {win} ({pct}%)', { cur: formatTokens(st.mainCurrent), win: formatTokens(st.window), pct: st.mainPct })
+              : tr('컨텍스트 {cur}', { cur: formatTokens(st.mainCurrent) }),
+          ];
+          if (st.mainCacheHitPct !== null) tips.push(tr('캐시 {pct}%', { pct: st.mainCacheHitPct }));
+          if (st.subCount > 0) tips.push(tr('서브 {n} · {tok}', { n: st.subCount, tok: formatTokens(st.subTotalAll) }));
+          tile.ctxEl.title = tips.join(' · ');
+        }
+      }
+    }
     if (tile.subEl && typeof App.subagentSummaryFor === 'function') {
       const sum = App.subagentSummaryFor(s, now);
       const warn = sum.attentionCount;
@@ -437,7 +462,10 @@ Object.assign(App, {
     const projName = document.createElement('span');
     projName.textContent = proj ? proj.name : tr('홈 터미널');
     projEl.append(projBar, projName);
-    head.append(dot, name, projEl);
+    const ctxEl = document.createElement('span');
+    ctxEl.className = 'dash-ctx';
+    ctxEl.hidden = true;
+    head.append(dot, name, projEl, ctxEl);
 
     // 상태 태그 대신 '얼마나 됐는지'를 쓴다 — 상태는 점과 카드 색이 이미 말한다
     const meta = document.createElement('div');
@@ -457,7 +485,7 @@ Object.assign(App, {
       ev.preventDefault();
       App.showDashboardTileMenu(ev, s.id);
     };
-    App._dashTiles.set(s.id, { root: tile, nameEl: name, metaEl: meta, subEl, subSig: '', status: null });
+    App._dashTiles.set(s.id, { root: tile, nameEl: name, metaEl: meta, ctxEl, ctxSig: '', subEl, subSig: '', status: null });
     return tile;
   },
 

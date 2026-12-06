@@ -130,9 +130,11 @@ const App = {
       // done→idle(열람·키 입력 확인)에는 배너를 유지한다 — 새 턴(running)·허가 대기에서만 걷는다
       if (status === 'done') void App.checkContextWarn(sessionId);
       else if (status !== 'idle') App.hideContextBanner(sessionId);
+      if (status !== 'done' && App.refreshSessionContext) void App.refreshSessionContext(sessionId, { force: status === 'running' });
       App.noteStatusForDashboard(sessionId, status); // 진행 시작 시각 기록 + 열려 있으면 즉시 갱신
       updateSessionStatus(s); // 전체 재구축 대신 해당 행만 갱신 (호버·드래그 유지)
       App.refreshPickerStatus(s); // 피커·패널 헤더의 상태 태그만 최신화 (단일 화면 헤더 포함)
+      if (App.renderPaneContexts) App.renderPaneContexts();
       if (App.renderPaneSubagents) App.renderPaneSubagents();
       App.renderTopbar();
       App.renderComposerQueue(); // 보이는 패널 전부의 예약 목록 갱신
@@ -158,6 +160,7 @@ const App = {
       App.checkDoneViewed(App.state.activeId);
       void App.refreshBranch();
       App.refreshVisibleGitRemote({ fetch: true });
+      if (App.refreshVisibleContexts) App.refreshVisibleContexts({ force: true });
     };
     window.addEventListener('focus', refreshAfterAppResume);
     document.addEventListener('visibilitychange', () => {
@@ -254,7 +257,9 @@ const App = {
     App.initOrphans();
     if (App.syncSubagentTimer) App.syncSubagentTimer();
     if (App.renderSubagentIndicator) App.renderSubagentIndicator();
+    if (App.renderPaneContexts) App.renderPaneContexts();
     if (App.renderPaneSubagents) App.renderPaneSubagents();
+    if (App.startContextPolling) App.startContextPolling();
 
     booted = true;
     for (const info of createdDuringBoot.splice(0)) void App.adoptRemoteSession(info);

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 const SCAN_LIMIT: usize = 300;
 
-fn open_ro(path: &Path) -> Option<Connection> {
+pub(crate) fn open_ro(path: &Path) -> Option<Connection> {
     if !path.is_file() {
         return None;
     }
@@ -16,13 +16,13 @@ fn open_ro(path: &Path) -> Option<Connection> {
     Some(conn)
 }
 
-fn same_dir(a: &str, b: &str) -> bool {
+pub(crate) fn same_dir(a: &str, b: &str) -> bool {
     let t = |s: &str| s.trim_end_matches(['/', '\\']).to_string();
     t(a) == t(b)
 }
 
 /// `file:///경로` URI → 경로. 한글·공백은 %XX 로 인코딩돼 있다. Windows 는 `file:///C:/...`
-fn file_uri_path(uri: &str) -> Option<String> {
+pub(crate) fn file_uri_path(uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("file://")?;
     let bytes = rest.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -78,7 +78,7 @@ fn antigravity_sessions_in(db: &Path, cwd: &str) -> Vec<String> {
 }
 
 /// 프로토콜 버퍼 한 메시지의 (필드 번호, 길이 지정 값) 목록. 모르는 와이어 타입이나 깨진 길이면 None
-fn pb_fields(buf: &[u8]) -> Option<Vec<(u64, &[u8])>> {
+pub(crate) fn pb_fields(buf: &[u8]) -> Option<Vec<(u64, &[u8])>> {
     fn varint(buf: &[u8], i: &mut usize) -> Option<u64> {
         let mut v = 0u64;
         for shift in (0..64).step_by(7) {
@@ -106,6 +106,38 @@ fn pb_fields(buf: &[u8]) -> Option<Vec<(u64, &[u8])>> {
                 let end = i.checked_add(len).filter(|&e| e <= buf.len())?;
                 out.push((key >> 3, &buf[i..end]));
                 i = end;
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// 프로토콜 버퍼 한 메시지의 (필드 번호, varint 값) 목록. 길이 지정/고정 필드는 건너뛴다
+pub(crate) fn pb_varints(buf: &[u8]) -> Option<Vec<(u64, u64)>> {
+    fn varint(buf: &[u8], i: &mut usize) -> Option<u64> {
+        let mut v = 0u64;
+        for shift in (0..64).step_by(7) {
+            let b = *buf.get(*i)?;
+            *i += 1;
+            v |= u64::from(b & 0x7f) << shift;
+            if b & 0x80 == 0 {
+                return Some(v);
+            }
+        }
+        None
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < buf.len() {
+        let key = varint(buf, &mut i)?;
+        match key & 7 {
+            0 => out.push((key >> 3, varint(buf, &mut i)?)),
+            1 => i = i.checked_add(8).filter(|&e| e <= buf.len())?,
+            5 => i = i.checked_add(4).filter(|&e| e <= buf.len())?,
+            2 => {
+                let len = usize::try_from(varint(buf, &mut i)?).ok()?;
+                i = i.checked_add(len).filter(|&e| e <= buf.len())?;
             }
             _ => return None,
         }
@@ -146,7 +178,7 @@ fn norm_ws(s: &str) -> String {
 }
 
 /// `2026-12-03 16:52:17.990586+00:00` → epoch ms (UTC 오프셋만 보정). 모양이 다르면 None
-fn parse_ts_ms(s: &str) -> Option<u64> {
+pub(crate) fn parse_ts_ms(s: &str) -> Option<u64> {
     let (date, rest) = s.trim().split_once([' ', 'T'])?;
     let mut d = date.split('-').map(|x| x.parse::<i64>().ok());
     let (y, m, day) = (d.next()??, d.next()??, d.next()??);
@@ -173,7 +205,7 @@ fn parse_ts_ms(s: &str) -> Option<u64> {
     u64::try_from(total * 1000 + ms).ok()
 }
 
-fn agy_dir() -> Option<std::path::PathBuf> {
+pub(crate) fn agy_dir() -> Option<std::path::PathBuf> {
     Some(home_dir()?.join(".gemini").join("antigravity-cli"))
 }
 
@@ -241,19 +273,22 @@ pub fn antigravity_answer(
     (hits.len() == 1).then(|| hits.remove(0))
 }
 
-/// opencode — session 표에서 이 폴더의 최상위·보관 안 된 세션을 최신순으로.
-/// DB 위치는 OPENCODE_DB 로 바꿀 수 있고, 기본은 XDG 데이터 폴더(~/.local/share/opencode)
-pub fn opencode_sessions(cwd: &str) -> Vec<String> {
-    let db = match std::env::var_os("OPENCODE_DB") {
-        Some(p) => std::path::PathBuf::from(p),
+pub(crate) fn opencode_db_path() -> Option<std::path::PathBuf> {
+    match std::env::var_os("OPENCODE_DB") {
+        Some(p) => Some(std::path::PathBuf::from(p)),
         None => {
             let data = std::env::var_os("XDG_DATA_HOME")
                 .map(std::path::PathBuf::from)
-                .or_else(|| home_dir().map(|h| h.join(".local").join("share")));
-            let Some(data) = data else { return Vec::new() };
-            data.join("opencode").join("opencode.db")
+                .or_else(|| home_dir().map(|h| h.join(".local").join("share")))?;
+            Some(data.join("opencode").join("opencode.db"))
         }
-    };
+    }
+}
+
+/// opencode — session 표에서 이 폴더의 최상위·보관 안 된 세션을 최신순으로.
+/// DB 위치는 OPENCODE_DB 로 바꿀 수 있고, 기본은 XDG 데이터 폴더(~/.local/share/opencode)
+pub fn opencode_sessions(cwd: &str) -> Vec<String> {
+    let Some(db) = opencode_db_path() else { return Vec::new() };
     opencode_sessions_in(&db, cwd)
 }
 

@@ -1982,9 +1982,217 @@ body.sorting * { cursor: grabbing !important; }
   z-index: 2;
 }
 .pane-subagents.hidden { display: none; }
-/* 패널 헤더(.pane-preset-bar, 30px absolute) 바로 아래에 붙이고, 본문 holder 의 중복 top 여백은 푼다 */
-.term-pane.with-presets .pane-subagents { margin-top: 30px; }
+/* 패널 헤더(.pane-preset-bar, 30px absolute) 바로 아래에 컨텍스트 바 → 서브 에이전트 보드 순으로 붙인다 */
+.term-pane.with-presets .pane-context:not(.hidden) { margin-top: 30px; }
+.term-pane.with-presets:not(.has-pane-context) .pane-subagents { margin-top: 30px; }
+.term-pane.with-presets.has-pane-context .term-holder,
 .term-pane.with-presets.has-pane-subagents .term-holder { top: 4px; }
+
+/* ── 터미널 패널 상단 컨텍스트·토큰 효율 스트립 ── */
+.pane-context {
+  flex: none;
+  display: flex; align-items: center; gap: 7px;
+  padding: 3px 8px;
+  min-height: 24px;
+  background: color-mix(in srgb, var(--bg) 28%, var(--bg-panel));
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--fg-dim);
+  cursor: pointer;
+  z-index: 2;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.pane-context.hidden { display: none; }
+.pane-context:hover { background: var(--bg-hover); color: var(--fg); }
+.pane-context.lv-warn { background: color-mix(in srgb, var(--warn) 10%, var(--bg-panel)); }
+.pane-context.lv-danger { background: color-mix(in srgb, var(--exited) 12%, var(--bg-panel)); }
+
+.pane-ctx-agent {
+  flex: none; font-size: 10px; font-weight: 700;
+  padding: 1px 5px; border-radius: 4px;
+  color: var(--fg); background: var(--fg-tint);
+}
+.pane-ctx-track {
+  flex: 0 0 58px; height: 6px; border-radius: 99px;
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+  overflow: hidden;
+}
+.pane-ctx-fill {
+  display: block; height: 100%; border-radius: 99px;
+  background: var(--running);
+  transition: width 180ms ease;
+}
+.pane-ctx-fill.lv-warn { background: var(--warn); }
+.pane-ctx-fill.lv-danger { background: var(--exited); }
+
+.pane-ctx-nums {
+  flex: none; font-weight: 600; color: var(--fg); white-space: nowrap;
+}
+.pane-ctx-chip {
+  flex: none; font-size: 10.5px; white-space: nowrap;
+  padding: 0 5px; border-radius: 4px;
+  color: var(--fg-dim); background: var(--fg-tint);
+}
+.pane-ctx-chip.warn { color: var(--caution); background: var(--caution-tint); font-weight: 600; }
+.pane-ctx-chip.good { color: var(--running); background: var(--running-tint); }
+.pane-ctx-chip.sub { color: var(--done); background: var(--done-tint); }
+.pane-ctx-chip.sub.warn { color: var(--caution); background: var(--caution-tint); }
+.pane-ctx-hint {
+  flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 10.5px; font-weight: 600;
+  padding: 0 6px; border-radius: 4px;
+  color: var(--warn); background: var(--warn-tint);
+}
+.pane-ctx-hint.lv-danger { color: var(--exited); background: var(--exited-tint); }
+.pane-ctx-more {
+  flex: none; margin-left: auto;
+  font-size: 10px; color: var(--fg-dim); white-space: nowrap;
+}
+
+/* ── 서브 에이전트 행 내부 컨텍스트 칩 ── */
+.pane-sub-ctx {
+  flex: none; font-size: 10px; white-space: nowrap;
+  padding: 0 5px; border-radius: 4px;
+  color: var(--fg-dim); background: var(--fg-tint);
+  font-variant-numeric: tabular-nums;
+}
+.pane-sub-ctx.warn { color: var(--caution); background: var(--caution-tint); font-weight: 600; }
+
+/* ── 사이드바·대시보드 초경량 컨텍스트 배지 ── */
+.ctx-mini, .dash-ctx {
+  flex: none; font-size: 10px; font-weight: 600;
+  padding: 0 5px; border-radius: 4px;
+  color: var(--fg-dim); background: var(--fg-tint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ctx-mini.lv-warn, .dash-ctx.lv-warn { color: var(--warn); background: var(--warn-tint); }
+.ctx-mini.lv-danger, .dash-ctx.lv-danger { color: var(--exited); background: var(--exited-tint); }
+.dash-ctx[hidden] { display: none; }
+.dash-ctx { margin-left: auto; }
+.session-row.active .ctx-mini { color: var(--accent-on-fill); background: rgba(255, 255, 255, .16); }
+
+/* ── 토큰 효율 상세 팝오버 ── */
+.ctx-popover {
+  position: fixed; z-index: 60;
+  width: 360px; max-width: calc(100vw - 16px);
+  max-height: min(520px, calc(100vh - 24px));
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 10px 12px;
+  color: var(--fg);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.ctx-pop-head {
+  display: flex; align-items: center; gap: 6px;
+  margin-bottom: 8px;
+}
+.ctx-pop-title { font-weight: 700; font-size: 12px; color: var(--fg); }
+.ctx-pop-model {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 10.5px; color: var(--fg-dim);
+}
+.ctx-pop-close {
+  flex: none; margin-left: auto;
+  border: none; background: transparent; color: var(--fg-dim);
+  padding: 2px 6px; font-size: 12px; border-radius: 4px;
+}
+.ctx-pop-close:hover { background: var(--bg-hover); color: var(--fg); }
+
+.ctx-pop-diag {
+  padding: 6px 8px; border-radius: 6px;
+  font-size: 11px; line-height: 1.45;
+  margin-bottom: 10px;
+  background: var(--running-tint); color: var(--fg);
+  border-left: 3px solid var(--running);
+}
+.ctx-pop-diag.lv-warn { background: var(--warn-tint); border-left-color: var(--warn); }
+.ctx-pop-diag.lv-danger { background: var(--exited-tint); border-left-color: var(--exited); }
+
+.ctx-pop-guide {
+  padding: 7px 9px; border-radius: 6px;
+  margin-bottom: 10px;
+  background: color-mix(in srgb, var(--bg) 42%, var(--bg-panel));
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+}
+.ctx-pop-guide-title {
+  font-size: 10.5px; font-weight: 700; color: var(--fg);
+  margin-bottom: 4px;
+}
+.ctx-pop-guide-list {
+  margin: 0; padding-left: 15px;
+  display: flex; flex-direction: column; gap: 3px;
+  font-size: 11px; line-height: 1.45; color: var(--fg-dim);
+}
+.ctx-pop-cmds {
+  display: flex; flex-wrap: wrap; gap: 5px;
+  margin-top: 7px;
+}
+.ctx-pop-cmd-btn {
+  padding: 2px 8px; font-size: 10.5px; font-weight: 600;
+  border-radius: 5px;
+  background: var(--bg-hover); color: var(--fg);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.ctx-pop-cmd-btn:hover { background: var(--accent-fill); border-color: var(--accent-strong); color: var(--accent-on-fill); }
+
+.ctx-pop-sec {
+  padding-top: 8px; margin-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+.ctx-pop-sec:first-of-type { padding-top: 0; margin-top: 0; border-top: none; }
+.ctx-pop-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-bottom: 5px;
+}
+.ctx-pop-k { font-weight: 600; color: var(--fg); }
+.ctx-pop-v { font-weight: 600; color: var(--fg); white-space: nowrap; }
+.ctx-pop-sub { font-size: 10.5px; color: var(--fg-dim); margin-top: 4px; line-height: 1.4; }
+
+.ctx-pop-bar, .ctx-pop-stack {
+  height: 7px; border-radius: 99px;
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+  overflow: hidden;
+  display: flex;
+}
+.ctx-pop-bar-fill { height: 100%; border-radius: 99px; background: var(--running); }
+.ctx-pop-bar-fill.lv-warn { background: var(--warn); }
+.ctx-pop-bar-fill.lv-danger { background: var(--exited); }
+.ctx-seg { height: 100%; }
+.ctx-seg.cached { background: var(--running); }
+.ctx-seg.fresh { background: var(--caution); }
+.ctx-seg.main { background: var(--accent-strong); }
+.ctx-seg.sub { background: var(--done); }
+
+.ctx-pop-sublist {
+  display: flex; flex-direction: column; gap: 3px;
+  margin-top: 7px; max-height: 165px; overflow-y: auto;
+}
+.ctx-pop-subrow {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 3px 6px; border-radius: 5px;
+  background: color-mix(in srgb, var(--bg) 35%, transparent);
+  font-size: 10.5px;
+}
+.ctx-pop-subrow.is-main { background: var(--accent-tint); }
+.ctx-pop-subname {
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 600; color: var(--fg);
+}
+.ctx-pop-submeta { flex: none; color: var(--fg-dim); white-space: nowrap; }
+.ctx-pop-note {
+  margin-top: 7px; font-size: 10px; line-height: 1.45;
+  color: var(--fg-dim);
+}
 
 .pane-sub-head {
   display: flex; align-items: center; gap: 8px;

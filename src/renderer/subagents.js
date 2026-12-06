@@ -314,6 +314,10 @@ if (typeof App !== 'undefined') {
         if (summary.stalled) parts.push(tr('방치 {n}', { n: summary.stalled }));
         if (summary.hung) parts.push(tr('무응답 {n}', { n: summary.hung }));
         if (summary.loop) parts.push(tr('반복 {n}', { n: summary.loop }));
+        const ctxStats = typeof App.contextStatsFor === 'function' ? App.contextStatsFor(sess.id) : null;
+        if (ctxStats && ctxStats.subTotalAll > 0 && typeof formatTokens === 'function') {
+          parts.push(tr('서브 누적 {tok}', { tok: formatTokens(ctxStats.subTotalAll) }));
+        }
         stats.textContent = parts.join(' · ');
         head.appendChild(stats);
 
@@ -403,6 +407,27 @@ if (typeof App !== 'undefined') {
             detail.className = 'pane-sub-detail';
             detail.textContent = sub.detail || '';
             row.appendChild(detail);
+
+            // 서브 에이전트별 컨텍스트·캐시 칩 (로그/DB 매칭이 있을 때만 표시)
+            const subCtx = typeof App.subagentContextFor === 'function' ? App.subagentContextFor(sess.id, sub.id) : null;
+            if (subCtx && subCtx.current > 0 && typeof formatTokens === 'function') {
+              const ctxChip = document.createElement('span');
+              const high = (subCtx.pct !== null && subCtx.pct >= 75) || (subCtx.pct === null && subCtx.current >= 200_000);
+              ctxChip.className = 'pane-sub-ctx' + (high ? ' warn' : '');
+              ctxChip.textContent = subCtx.pct !== null
+                ? `${formatTokens(subCtx.current)} (${subCtx.pct}%)`
+                : formatTokens(subCtx.current);
+              const cTips = [
+                subCtx.window
+                  ? tr('컨텍스트 {cur} / {win} ({pct}%)', { cur: formatTokens(subCtx.current), win: formatTokens(subCtx.window), pct: subCtx.pct })
+                  : tr('컨텍스트 {cur}', { cur: formatTokens(subCtx.current) }),
+                tr('누적 {tok}', { tok: formatTokens(subCtx.totalAll) }),
+              ];
+              if (subCtx.cacheHitPct !== null) cTips.push(tr('캐시 {pct}%', { pct: subCtx.cacheHitPct }));
+              if (subCtx.calls > 0) cTips.push(tr('호출 {n}회', { n: subCtx.calls }));
+              ctxChip.title = cTips.join(' · ');
+              row.appendChild(ctxChip);
+            }
 
             const age = document.createElement('span');
             age.className = 'pane-sub-age';

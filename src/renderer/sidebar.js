@@ -384,6 +384,22 @@ function renderSidebar() {
       r.title = tr('재시작 전 열려 있던 세션 — 셸만 다시 열렸고 화면 내용은 복원하지 않습니다');
       row.appendChild(r);
     }
+    // 캐시된 컨텍스트 점유율 미니 칩 (사이드바 공간은 최소로 유지)
+    const ctxStats = typeof App.contextStatsFor === 'function' ? App.contextStatsFor(s.id) : null;
+    if (ctxStats && ctxStats.mainCurrent > 0 && typeof formatTokens === 'function') {
+      const cb = document.createElement('span');
+      cb.className = 'ctx-mini lv-' + ctxStats.level;
+      cb.textContent = ctxStats.mainPct !== null ? `${ctxStats.mainPct}%` : formatTokens(ctxStats.mainCurrent);
+      const tips = [
+        ctxStats.window
+          ? tr('컨텍스트 {cur} / {win} ({pct}%)', { cur: formatTokens(ctxStats.mainCurrent), win: formatTokens(ctxStats.window), pct: ctxStats.mainPct })
+          : tr('컨텍스트 {cur}', { cur: formatTokens(ctxStats.mainCurrent) }),
+      ];
+      if (ctxStats.mainCacheHitPct !== null) tips.push(tr('캐시 {pct}%', { pct: ctxStats.mainCacheHitPct }));
+      if (ctxStats.subCount > 0) tips.push(tr('서브 {n} · {tok}', { n: ctxStats.subCount, tok: formatTokens(ctxStats.subTotalAll) }));
+      cb.title = tips.join(' · ');
+      row.appendChild(cb);
+    }
     row.appendChild(statusTag(s.status));
     // 닫기 버튼: 첫 클릭 = "삭제 확인" 표시(재클릭 시 실제 닫기) — 실수 방지
     const x = document.createElement('button');

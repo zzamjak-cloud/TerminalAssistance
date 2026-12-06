@@ -31,6 +31,8 @@ Object.assign(App, {
   async checkContextWarn(sessionId) {
     let usage = null;
     try { usage = await ta.contextUsage(sessionId); } catch (_) { usage = null; }
+    // 조회 결과를 컨텍스트 미터와 공유해 중복 IPC 없이 UI 를 동기화한다
+    if (App.setContextUsage) App.setContextUsage(sessionId, usage);
     // 조회 중 새 턴이 시작됐거나 세션이 닫혔으면 낡은 결과다
     const s = App.state.sessions.find((x) => x.id === sessionId);
     if (!s || (s.status !== 'done' && s.status !== 'idle')) return;
@@ -88,5 +90,6 @@ Object.assign(App, {
   disposeContextWarn(sessionId) {
     App.hideContextBanner(sessionId);
     App._ctxDismiss.delete(sessionId);
+    if (App.disposeContextMeter) App.disposeContextMeter(sessionId);
   }
 });

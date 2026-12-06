@@ -13,6 +13,7 @@ const TerminalView = {
   views: new Map(), // sessionId → { term, fit, holder, webgl, frozen, queue }
   area: null,
   panes: [], // 분할 패널 컨테이너 (최대 3×2)
+  paneContexts: [], // 패널별 상단 컨텍스트·토큰 효율 스트립
   paneSubagents: [], // 패널별 상단 서브 에이전트 상태 영역 (1에이전트 = 1라인)
   paneBodies: [], // 패널별 터미널 영역 (holder 의 부모)
   composers: [], // 패널별 프롬프트 작성기 — 패널마다 독립된 입력/예약 목록
@@ -28,13 +29,18 @@ const TerminalView = {
     requestAnimationFrame(() => this.resizeAllComposers());
   },
 
-  // 각 패널 = 상단 서브 에이전트 스택 + 터미널 영역 + 전용 프롬프트 작성기. 분할하면 패널마다 따로 표시·입력한다.
+  // 각 패널 = 상단 컨텍스트 바 + 서브 에이전트 스택 + 터미널 영역 + 전용 프롬프트 작성기. 분할하면 패널마다 따로 표시·입력한다.
   buildPaneShells() {
+    this.paneContexts = [];
     this.paneSubagents = [];
     this.paneBodies = [];
     this.composers = [];
     for (let i = 0; i < SPLIT_MAX_PANES; i++) {
       const pane = this.panes[i];
+      const ctxBar = document.createElement('div');
+      ctxBar.className = 'pane-context hidden';
+      pane.appendChild(ctxBar);
+      this.paneContexts.push(ctxBar);
       const subBar = document.createElement('div');
       subBar.className = 'pane-subagents hidden';
       pane.appendChild(subBar);
