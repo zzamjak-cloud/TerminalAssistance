@@ -134,5 +134,23 @@ module.exports = {
     });
     t.check('복합 상황은 최대 3개 지침에 캐시 보조 지침 포함', combo.guidance.tips.length === 3
       && combo.guidance.tips.some((x) => x.key.includes('프롬프트 캐시 유효 시간')));
+
+    // 9. 상단 헤더 모델 표시명 포맷 및 폴백
+    t.check('Claude Fable/Opus/Sonnet/Haiku 버전 포맷',
+      m.formatModelDisplayName('claude-fable-6-2', 'claude') === 'Fable 6.2'
+      && m.formatModelDisplayName('claude-fable-6-2[1m]', 'claude') === 'Fable 6.2 (1M)'
+      && m.formatModelDisplayName('claude-opus-4-6-20260301', 'claude') === 'Opus 4.6'
+      && m.formatModelDisplayName('anthropic/claude-sonnet-5-5', 'opencode') === 'Sonnet 5.5');
+    t.check('Codex·Gemini 모델명 유지 및 불투명/누락 시 에이전트명 폴백',
+      m.formatModelDisplayName('gpt-5.4', 'codex') === 'gpt-5.4'
+      && m.formatModelDisplayName('gemini-2.5-pro', 'gemini') === 'gemini-2.5-pro'
+      && m.formatModelDisplayName('agy-1532', 'antigravity') === 'AGY'
+      && m.formatModelDisplayName(null, 'claude') === 'Claude');
+    t.check('분석 결과에 modelLabel 포함', good.modelLabel === 'Sonnet 4.5');
+    t.check('Claude 0턴 배너 모델 버전 감지',
+      m.parseClaudeScreenModel(['╭── Claude Code ──╮', '│ Fable 6.2 · Claude Max │']) === 'Fable 6.2'
+      && m.parseClaudeScreenModel(['Opus 5.5 (1M context) · API']) === 'Opus 5.5 (1M)'
+      && m.isUnversionedClaudeModel('default') === true
+      && m.isUnversionedClaudeModel('claude-fable-6-2') === false);
   },
 };

@@ -149,6 +149,7 @@ pub fn infer_claude_window(model: Option<&str>, peak: u64) -> Option<u64> {
     }
     let m = model?.to_ascii_lowercase();
     if m.contains("[1m]")
+        || m.contains("fable")
         || m.contains("opus-5")
         || m.contains("sonnet-5")
         || m.contains("opus-4-6")
@@ -958,6 +959,188 @@ fn codex_usage_with_pids(t: &crate::resume::ResumeTarget, pids: &[u32], proc_cwd
     codex_usage_from_path(&path, conv_id)
 }
 
+/// 실행 명령 줄에서 `--model` / `-m` 플래그 값을 추출한다.
+#[cfg(unix)]
+fn extract_cmd_model_flag(agent_cmd: Option<&str>) -> Option<String> {
+    let cmd = agent_cmd?;
+    let toks = crate::resume::tokenize(cmd);
+    let mut i = 1;
+    let mut found: Option<String> = None;
+    while i < toks.len() {
+        let t = toks[i].as_str();
+        if t == "--model" || t == "-m" {
+            if let Some(v) = toks.get(i + 1).filter(|s| !s.is_empty() && !s.starts_with('-')) {
+                found = Some(v.clone());
+            }
+            i += 2;
+        } else if let Some(v) = t.strip_prefix("--model=").or_else(|| t.strip_prefix("-m=")) {
+            if !v.is_empty() {
+                found = Some(v.to_string());
+            }
+            i += 1;
+        } else {
+            i += 1;
+        }
+    }
+    found
+}
+
+/// TOML 최상위 섹션(첫 `[section]` 이전)에서 문자열 키 값 추출 (예: Codex config.toml 의 `model = "gpt-5.4"`)
+#[cfg(unix)]
+fn parse_toml_top_string(text: &str, key: &str) -> Option<String> {
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            break;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        if k.trim() != key {
+            continue;
+        }
+        let v = v.trim();
+        let val = if let Some(rest) = v.strip_prefix('"') {
+            rest.split('"').next().unwrap_or("")
+        } else if let Some(rest) = v.strip_prefix('\'') {
+            rest.split('\'').next().unwrap_or("")
+        } else {
+            v.split('#').next().unwrap_or("").trim()
+        };
+        if !val.is_empty() {
+            return Some(val.to_string());
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn read_json_file(path: &Path) -> Option<Value> {
+    fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok())
+}
+
+/// 실행 명령 줄의 `--model` / `-m` 값 또는 Antigravity settings.json 에서 사람이 읽을 모델명을 찾는다.
+/// 대화 DB 의 protobuf 필드 9 는 숫자 enum(`agy-1532`)만 담겨 있어 표시용 이름으로 보완한다.
+#[cfg(unix)]
+fn resolve_agy_model_name(agent_cmd: Option<&str>, agy_dir: &Path) -> Option<String> {
+    if let Some(m) = extract_cmd_model_flag(agent_cmd) {
+        return Some(m);
+    }
+    let v = read_json_file(&agy_dir.join("settings.json"))?;
+    for key in ["model", "defaultModel", "default_model", "selectedModel", "selected_model"] {
+        if let Some(m) = v.get(key).and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(m.to_string());
+        }
+    }
+    None
+}
+
+/// 0턴(첫 응답 전) 에이전트의 초기 모델명 조회 — 실행 플래그 → 로컬 설정 파일 순 (읽기 전용)
+#[cfg(unix)]
+fn initial_agent_model(agent: crate::resume::Agent, agent_cmd: Option<&str>, cwd: &str) -> Option<String> {
+    use crate::resume::Agent;
+    if let Some(m) = extract_cmd_model_flag(agent_cmd) {
+        return Some(m);
+    }
+    let home = crate::claude::home_dir();
+    match agent {
+        Agent::Claude => {
+            let mut paths = vec![
+                PathBuf::from(cwd).join(".claude").join("settings.local.json"),
+                PathBuf::from(cwd).join(".claude").join("settings.json"),
+            ];
+            if let Some(h) = home {
+                paths.push(h.join(".claude").join("settings.local.json"));
+                paths.push(h.join(".claude").join("settings.json"));
+            }
+            for p in paths {
+                if let Some(v) = read_json_file(&p) {
+                    if let Some(m) = v.get("model").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                        return Some(m.to_string());
+                    }
+                }
+            }
+            None
+        }
+        Agent::Codex => {
+            let text = fs::read_to_string(home?.join(".codex").join("config.toml")).ok()?;
+            parse_toml_top_string(&text, "model")
+        }
+        Agent::Antigravity => {
+            let dir = crate::agent_history::agy_dir()?;
+            resolve_agy_model_name(None, &dir)
+        }
+        Agent::Gemini => {
+            let mut paths = vec![PathBuf::from(cwd).join(".gemini").join("settings.json")];
+            if let Some(h) = home {
+                paths.push(h.join(".gemini").join("settings.json"));
+            }
+            for p in paths {
+                if let Some(v) = read_json_file(&p) {
+                    if let Some(m) = v
+                        .pointer("/model/name")
+                        .or_else(|| v.get("model"))
+                        .and_then(|x| x.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                    {
+                        return Some(m.to_string());
+                    }
+                }
+            }
+            None
+        }
+        Agent::Opencode => {
+            let mut paths = vec![
+                PathBuf::from(cwd).join("opencode.json"),
+                PathBuf::from(cwd).join(".opencode").join("opencode.json"),
+            ];
+            if let Some(h) = home {
+                paths.push(h.join(".config").join("opencode").join("opencode.json"));
+                paths.push(h.join(".config").join("opencode").join("config.json"));
+            }
+            for p in paths {
+                if let Some(v) = read_json_file(&p) {
+                    if let Some(m) = v.get("model").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                        return Some(m.to_string());
+                    }
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// 전경 에이전트가 실행 중이지만 아직 첫 응답 전(0턴)일 때 상단 헤더 모델명 표시용 스냅샷
+#[cfg(unix)]
+fn zero_turn_usage(agent: crate::resume::Agent, t: &crate::resume::ResumeTarget, cwd: &str) -> Option<ContextUsage> {
+    use crate::resume::Agent;
+    if !matches!(agent, Agent::Claude | Agent::Codex | Agent::Antigravity | Agent::Gemini | Agent::Opencode) {
+        return None;
+    }
+    let model = initial_agent_model(agent, t.agent_cmd.as_deref(), cwd);
+    let window = infer_generic_window(model.as_deref(), 0);
+    Some(ContextUsage {
+        agent: agent.key(),
+        tokens: 0,
+        window,
+        conv_id: String::new(),
+        model,
+        main: TokenMetrics::default(),
+        subagents: Vec::new(),
+    })
+}
+
+#[cfg(unix)]
+fn is_opaque_agy_model(m: Option<&str>) -> bool {
+    m.is_none_or(|s| {
+        s.strip_prefix("agy-")
+            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
+    })
+}
+
 #[cfg(unix)]
 fn resolve_context_usage(t: crate::resume::ResumeTarget) -> Option<ContextUsage> {
     use crate::resume::Agent;
@@ -966,34 +1149,39 @@ fn resolve_context_usage(t: crate::resume::ResumeTarget) -> Option<ContextUsage>
 
     // 전경 에이전트 프로세스를 우선 판별 — 같은 탭에서 에이전트를 바꿔 실행해도 낡은 훅에 속지 않는다
     if let Some((agent, pids)) = crate::resume::probe_agent_pids(&t) {
-        return match agent {
+        let proc_cwd = matches!(agent, Agent::Codex | Agent::Antigravity)
+            .then(|| {
+                crate::resume::probe_agents(std::slice::from_ref(&t))
+                    .into_iter()
+                    .next()
+                    .and_then(|(_, _, c)| c)
+            })
+            .flatten();
+        let eff_cwd = proc_cwd.as_deref().unwrap_or(&t.cwd);
+        let live = match agent {
             Agent::Claude => claude_usage(&t),
-            Agent::Codex => {
-                let proc_cwd = crate::resume::probe_agents(std::slice::from_ref(&t))
-                    .into_iter()
-                    .next()
-                    .and_then(|(_, _, c)| c);
-                codex_usage_with_pids(&t, &pids, proc_cwd.as_deref())
-            }
-            Agent::Antigravity => {
-                let proc_cwd = crate::resume::probe_agents(std::slice::from_ref(&t))
-                    .into_iter()
-                    .next()
-                    .and_then(|(_, _, c)| c);
-                let dir = crate::agent_history::agy_dir()?;
-                antigravity_usage_in(&dir, proc_cwd.as_deref().unwrap_or(&t.cwd), t.created_at_ms)
-            }
+            Agent::Codex => codex_usage_with_pids(&t, &pids, proc_cwd.as_deref()),
+            Agent::Antigravity => crate::agent_history::agy_dir().and_then(|dir| {
+                let mut usage = antigravity_usage_in(&dir, eff_cwd, t.created_at_ms)?;
+                if is_opaque_agy_model(usage.model.as_deref()) {
+                    if let Some(name) = resolve_agy_model_name(t.agent_cmd.as_deref(), &dir) {
+                        usage.model = Some(name);
+                    }
+                }
+                Some(usage)
+            }),
             Agent::Gemini => {
                 let sid = hook.as_ref().filter(|(a, _)| a == "gemini").map(|(_, s)| s.as_str());
                 gemini_usage(&t, sid)
             }
             Agent::Opencode => {
                 let sid = hook.as_ref().filter(|(a, _)| a == "opencode").map(|(_, s)| s.as_str());
-                let db = crate::agent_history::opencode_db_path()?;
-                opencode_usage_in(&db, &t.cwd, sid, t.created_at_ms)
+                crate::agent_history::opencode_db_path()
+                    .and_then(|db| opencode_usage_in(&db, &t.cwd, sid, t.created_at_ms))
             }
             _ => None,
         };
+        return live.or_else(|| zero_turn_usage(agent, &t, eff_cwd));
     }
 
     // 전경에 에이전트가 없으면 훅 기록(방금 끝났거나 잠시 셸로 빠진 경우)만 확인

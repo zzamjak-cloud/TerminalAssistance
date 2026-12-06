@@ -33,6 +33,84 @@ function agentDisplayName(agent) {
   }[agent] || (agent || '');
 }
 
+// 모델 ID → 상단 헤더 칩 표시용 간결한 모델명 (모델명을 알 수 없으면 에이전트명으로 폴백)
+// 예: "claude-fable-6-2" → "Fable 6.2", "claude-opus-4-6[1m]" → "Opus 4.6 (1M)",
+//     "anthropic/claude-sonnet-4-6-20260501" → "Sonnet 4.6", "gpt-5.4" → "gpt-5.4",
+//     "agy-1532" (내부 숫자 ID) → "AGY"
+function formatModelDisplayName(model, agent) {
+  const fallback = agentDisplayName(agent);
+  const raw = String(model || '').trim();
+  if (!raw) return fallback;
+  // Antigravity protobuf 의 불투명 숫자 enum ID(예: agy-1532)는 사람이 읽을 수 없으므로 폴백
+  if (/^agy-\d+$/i.test(raw)) return fallback;
+
+  // opencode 의 `provider/model` 형태면 모델명 부분만 취한다
+  const slash = raw.lastIndexOf('/');
+  const leaf = slash >= 0 && slash < raw.length - 1 ? raw.slice(slash + 1) : raw;
+
+  const has1m = /\[1m\]/i.test(leaf);
+  const core = leaf.replace(/\[1m\]/gi, '');
+  const cm = /^claude-(fable|opus|sonnet|haiku|mythos)(?:[-_](.+))?$/i.exec(core);
+  if (cm) {
+    const fam = cm[1].charAt(0).toUpperCase() + cm[1].slice(1).toLowerCase();
+    const rest = cm[2] || '';
+    const nums = [];
+    for (const tok of rest.split(/[-_]/).filter(Boolean)) {
+      if (/^\d{8,}$/.test(tok)) break; // YYYYMMDD 스냅샷 날짜 꼬리 제외
+      if (/^\d+\.\d+$/.test(tok)) {
+        nums.push(...tok.split('.'));
+        break;
+      }
+      if (/^\d{1,2}$/.test(tok)) {
+        nums.push(tok);
+        if (nums.length >= 2) break;
+      } else {
+        break;
+      }
+    }
+    const ver = nums.length ? ' ' + nums.slice(0, 2).join('.') : '';
+    return `${fam}${ver}${has1m ? ' (1M)' : ''}`;
+  }
+  return leaf;
+}
+
+// Claude Code 0턴 화면(배너·상태줄)에서 실제 실행 중인 모델+버전을 보조 감지한다 (순수 함수)
+// 예: "Fable 6.2 · Claude Max" → "Fable 6.2", "Opus 5.5 (1M context) · API" → "Opus 5.5 (1M)"
+function parseClaudeScreenModel(lines) {
+  if (!Array.isArray(lines) || !lines.length) return null;
+  const cap = (f) => f.charAt(0).toUpperCase() + f.slice(1).toLowerCase();
+  const idRe = /\bclaude-(fable|opus|sonnet|haiku|mythos)-(\d+(?:[-.]\d+)?)(\[1m\])?/i;
+  const nameRe = /\b(Fable|Opus|Sonnet|Haiku|Mythos)\s+(\d+(?:\.\d+)?)(?:\s*(?:\(|with\s+)?(1M)(?:\s+context)?\)?)?/i;
+  const ctxHintRe = /(claude|max|pro|team|enterprise|api|context|model|set model|·|│|╭|╰|─)/i;
+
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const raw = String(lines[i] || '').trim();
+    if (!raw) continue;
+    const mId = idRe.exec(raw);
+    if (mId) {
+      const fam = cap(mId[1]);
+      const verParts = mId[2].replace(/\./g, '-').split('-').filter((p) => p.length < 8);
+      const ver = verParts.slice(0, 2).join('.');
+      const has1m = !!mId[3] || /\b1m(?:\s+context)?\b/i.test(raw);
+      return `${fam}${ver ? ' ' + ver : ''}${has1m ? ' (1M)' : ''}`;
+    }
+    const mName = nameRe.exec(raw);
+    if (mName && (ctxHintRe.test(raw) || raw.length <= 42)) {
+      const fam = cap(mName[1]);
+      const ver = mName[2];
+      const has1m = !!mName[3] || /\b1m(?:\s+context)?\b/i.test(raw);
+      return `${fam} ${ver}${has1m ? ' (1M)' : ''}`;
+    }
+  }
+  return null;
+}
+
+// Claude 의 모델 문자열이 비어 있거나 버전 없는 별칭(default/fable/opus/sonnet/haiku)인지 판별
+function isUnversionedClaudeModel(model) {
+  const m = String(model || '').trim().toLowerCase().replace(/\[1m\]/g, '');
+  return !m || ['default', 'best', 'fable', 'opus', 'sonnet', 'haiku', 'opusplan'].includes(m);
+}
+
 // 에이전트별 컨텍스트 초기화·압축 명령 (안내·복사용이며 자동 전송하지 않는다)
 function agentContextCommands(agent) {
   switch (agent) {
@@ -263,6 +341,7 @@ function analyzeContextEfficiency(usage) {
     agentLabel: agentDisplayName(usage.agent),
     convId: usage.convId || '',
     model: usage.model || null,
+    modelLabel: formatModelDisplayName(usage.model, usage.agent),
     window: windowSize,
     mainCurrent,
     mainPeak: Number(main.peak) || mainCurrent,
@@ -299,6 +378,7 @@ if (typeof App !== 'undefined') {
     _ctxUsage: new Map(),      // sessionId → { usage, stats, fetchedAt, sig }
     _ctxInFlight: new Set(),   // 중복 조회 방지
     _ctxPollTimer: null,
+    _ctxProbeTimers: new Map(),// sessionId → timeout id[] (에이전트 실행 직후 0턴 모델 빠른 감지)
     _ctxHeightSigs: [],        // 패널별 표시 여부 서명 — 높이가 바뀔 때만 xterm fit
     _ctxPopover: null,         // { paneIdx, sessionId, el, cleanup }
 
@@ -325,13 +405,14 @@ if (typeof App !== 'undefined') {
       const stats = usage ? analyzeContextEfficiency(usage) : null;
       const sig = stats
         ? JSON.stringify([
-            stats.agent, stats.convId, stats.mainCurrent, stats.window, stats.mainCalls,
+            stats.agent, stats.convId, stats.model || '', stats.mainCurrent, stats.window, stats.mainCalls,
             stats.mainCacheHitPct, stats.mainDelta, stats.subCount, stats.subTotalAll,
             stats.subagents.map((s) => [s.id, s.current, s.calls, s.status]),
           ])
         : '';
       App._ctxUsage.set(sessionId, { usage: usage || null, stats, fetchedAt: now, sig });
-      if (!prev || prev.sig !== sig) {
+      const recheckZeroBanner = !!(stats && stats.agent === 'claude' && stats.mainCurrent === 0 && isUnversionedClaudeModel(stats.model));
+      if (!prev || prev.sig !== sig || recheckZeroBanner) {
         App.renderPaneContexts();
         if (App.renderPaneSubagents) App.renderPaneSubagents();
         if (typeof renderSidebar === 'function') renderSidebar();
@@ -391,7 +472,30 @@ if (typeof App !== 'undefined') {
       App.refreshVisibleContexts({ force: true });
     },
 
+    // 프리셋·터미널에서 에이전트를 실행한 직후 5초 폴링을 기다리지 않고 상단 모델명을 빠르게 표시한다
+    scheduleContextProbe(sessionId) {
+      if (!sessionId) return;
+      App._clearContextProbes(sessionId);
+      const timers = [500, 1800, 4200].map((delay) =>
+        setTimeout(() => {
+          if (App.state.sessions.some((s) => s.id === sessionId)) {
+            void App.refreshSessionContext(sessionId, { force: true });
+          }
+        }, delay)
+      );
+      App._ctxProbeTimers.set(sessionId, timers);
+    },
+
+    _clearContextProbes(sessionId) {
+      const list = App._ctxProbeTimers.get(sessionId);
+      if (list) {
+        for (const t of list) clearTimeout(t);
+        App._ctxProbeTimers.delete(sessionId);
+      }
+    },
+
     disposeContextMeter(sessionId) {
+      App._clearContextProbes(sessionId);
       App._ctxUsage.delete(sessionId);
       App._ctxInFlight.delete(sessionId);
       if (App._ctxPopover && App._ctxPopover.sessionId === sessionId) {
@@ -415,7 +519,7 @@ if (typeof App !== 'undefined') {
         const sid = visible && typeof App.paneSessionId === 'function' ? App.paneSessionId(i) : null;
         const stats = sid ? App.contextStatsFor(sid) : null;
 
-        if (!visible || !sid || !stats || stats.mainCurrent <= 0) {
+        if (!visible || !sid || !stats) {
           const prevSig = App._ctxHeightSigs[i] || '';
           if (prevSig !== '') {
             App._ctxHeightSigs[i] = '';
@@ -428,6 +532,7 @@ if (typeof App !== 'undefined') {
           continue;
         }
 
+        const hasTokens = stats.mainCurrent > 0;
         const heightSig = '1';
         if (App._ctxHeightSigs[i] !== heightSig) {
           App._ctxHeightSigs[i] = heightSig;
@@ -436,21 +541,43 @@ if (typeof App !== 'undefined') {
 
         pane.classList.add('has-pane-context');
         bar.classList.remove('hidden');
-        bar.className = 'pane-context lv-' + stats.level;
+        bar.className = 'pane-context lv-' + stats.level + (hasTokens ? '' : ' is-zero');
         bar.textContent = '';
 
-        // 클릭 시 토큰 효율 상세 팝오버 토글
-        bar.onclick = (ev) => {
-          ev.stopPropagation();
-          App.toggleContextPopover(i, sid, bar);
-        };
-        bar.title = tr('클릭해 토큰 효율·서브 에이전트 사용량 상세 보기');
+        // 0턴 상태에서는 팝오버를 닫고, 1턴 이상 토큰이 잡히면 클릭해 상세 효율 팝오버를 연다
+        if (hasTokens) {
+          bar.onclick = (ev) => {
+            ev.stopPropagation();
+            App.toggleContextPopover(i, sid, bar);
+          };
+          bar.title = tr('클릭해 토큰 효율·서브 에이전트 사용량 상세 보기');
+        } else {
+          if (App._ctxPopover && App._ctxPopover.paneIdx === i) App.closeContextPopover();
+          bar.onclick = null;
+          bar.title = '';
+        }
 
-        // 1) 에이전트 칩
+        // 1) 현재 사용 중인 모델 칩 (Claude 0턴·별칭 상태에서는 화면 배너 버전으로 보조 보완)
+        let displayModel = stats.modelLabel || stats.agentLabel;
+        if (
+          stats.agent === 'claude'
+          && isUnversionedClaudeModel(stats.model)
+          && typeof TerminalView.recentScreenLines === 'function'
+        ) {
+          const screenLabel = parseClaudeScreenModel(TerminalView.recentScreenLines(sid, 45));
+          if (screenLabel) displayModel = screenLabel;
+        }
         const agentEl = document.createElement('span');
         agentEl.className = 'pane-ctx-agent';
-        agentEl.textContent = stats.agentLabel;
+        agentEl.textContent = displayModel;
+        if (stats.model && displayModel !== stats.agentLabel) {
+          agentEl.title = `${stats.agentLabel} · ${stats.model}`;
+        } else if (displayModel !== stats.agentLabel) {
+          agentEl.title = `${stats.agentLabel} · ${displayModel}`;
+        }
         bar.appendChild(agentEl);
+
+        if (!hasTokens) continue;
 
         // 2) 미니 창 점유율 바 (창 크기를 알 때만)
         if (stats.mainPct !== null) {
@@ -587,10 +714,11 @@ if (typeof App !== 'undefined') {
       title.className = 'ctx-pop-title';
       title.textContent = tr('토큰 효율 · {agent}', { agent: stats.agentLabel });
       head.appendChild(title);
-      if (stats.model) {
+      if (stats.model && !/^agy-\d+$/i.test(stats.model)) {
         const mdl = document.createElement('span');
         mdl.className = 'ctx-pop-model';
-        mdl.textContent = stats.model;
+        mdl.textContent = stats.modelLabel || stats.model;
+        mdl.title = stats.model;
         head.appendChild(mdl);
       }
       const closeBtn = document.createElement('button');

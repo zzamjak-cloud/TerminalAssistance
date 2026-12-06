@@ -2005,13 +2005,16 @@ body.sorting * { cursor: grabbing !important; }
 }
 .pane-context.hidden { display: none; }
 .pane-context:hover { background: var(--bg-hover); color: var(--fg); }
+.pane-context.is-zero { cursor: default; }
+.pane-context.is-zero:hover { background: var(--bg-panel); color: var(--fg-dim); }
 .pane-context.lv-warn { background: color-mix(in srgb, var(--warn) 10%, var(--bg-panel)); }
 .pane-context.lv-danger { background: color-mix(in srgb, var(--exited) 12%, var(--bg-panel)); }
 
 .pane-ctx-agent {
-  flex: none; font-size: 10px; font-weight: 700;
+  flex: none; max-width: 180px; font-size: 10px; font-weight: 700;
   padding: 1px 5px; border-radius: 4px;
   color: var(--fg); background: var(--fg-tint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pane-ctx-track {
   flex: 0 0 58px; height: 6px; border-radius: 99px;

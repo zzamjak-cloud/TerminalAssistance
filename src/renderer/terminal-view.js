@@ -266,6 +266,9 @@ const TerminalView = {
     const text = String(line || '');
     const agentLine = this.AGENT_LINE_RE.test(text) ? text.trim() : '';
     Promise.resolve(ta.noteAgentCommand(id, agentLine)).catch(() => {});
+    if (agentLine && typeof App !== 'undefined' && App.scheduleContextProbe) {
+      App.scheduleContextProbe(id);
+    }
   },
 
   // 라인이 비워졌다(전송·Ctrl+U 등) — 빈 상태에서 다시 정확히 추적할 수 있다
@@ -432,6 +435,25 @@ const TerminalView = {
       }
     }
     return false;
+  },
+
+  // 화면 끝에서 최대 maxLines 줄을 텍스트 배열로 읽는다 (0턴 Claude 배너 모델 버전 보조 감지용)
+  recentScreenLines(sessionId, maxLines) {
+    const v = this.views.get(sessionId);
+    const b = v && v.term && v.term.buffer && v.term.buffer.active;
+    if (!b) return [];
+    const limit = Math.max(1, maxLines || 40);
+    const end = b.baseY + b.rows;
+    const start = Math.max(0, end - limit);
+    const out = [];
+    for (let y = start; y < end; y++) {
+      const line = b.getLine(y);
+      if (line) {
+        const text = line.translateToString(true);
+        if (text && text.trim()) out.push(text);
+      }
+    }
+    return out;
   },
 
   // 입력 내용에 따라 높이 자동 조절 — 상한은 그 패널 높이의 절반
