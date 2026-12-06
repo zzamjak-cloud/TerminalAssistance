@@ -52,6 +52,7 @@ Object.assign(App, {
       }
       if (ev.key === ' ' || ev.code === 'Space') {
         ev.preventDefault(); // 스크롤 방지
+        ev.stopPropagation(); // 동기 미리보기(이미지·미디어)가 연 직후 같은 이벤트 버블링으로 즉시 닫히지 않게 차단
         // 이미 미리보기가 열려 있으면 닫기 — 한 키로 여닫는 토글
         if (App._modalIsPreview && App._modalClose) { App._modalClose(); return; }
         if (t.selected) {

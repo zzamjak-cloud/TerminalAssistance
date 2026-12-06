@@ -21,7 +21,12 @@ Object.assign(App, {
     // 바깥 클릭으로는 닫지 않는다 — 입력 중 드래그가 배경 클릭으로 판정돼
     // 작성 내용이 날아가는 실수가 잦았음. 닫기는 버튼 또는 Esc 로만.
     bd.onclick = null;
+    // 모달을 동기적으로 연 바로 그 keydown 이벤트가 document 로 버블링돼 즉시 닫히지 않도록
+    // 마이크로태스크 이후부터 Esc/Space 닫기를 활성화한다 (이미지 등 동기 미리보기 방어)
+    let keyReady = false;
+    queueMicrotask(() => { keyReady = true; });
     const esc = (e) => {
+      if (!keyReady) return;
       if (e.key === 'Escape') { close(); return; }
       // 미리보기 모달은 스페이스로도 닫기 (탐색기 스페이스 열기와 짝을 이루는 토글).
       // 버튼/입력에 포커스가 있으면 스페이스의 본래 동작을 존중한다.
