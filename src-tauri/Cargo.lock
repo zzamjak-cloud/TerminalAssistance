@@ -4654,7 +4654,7 @@ dependencies = [
 
 [[package]]
 name = "terminal-assistance"
-version = "0.33.1"
+version = "0.33.2"
 dependencies = [
  "axum",
  "futures-util",
