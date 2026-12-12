@@ -7,6 +7,8 @@ const GIT_REMOTE_FETCH_MIN_MS = 15_000;
 const GIT_REMOTE_POLL_MS = 60_000;
 // 사용량 값이 이보다 오래되면 게이지를 옅게 표시한다 (마지막 값은 유지)
 const USAGE_STALE_MS = 10 * 60_000;
+// 남은 양이 이 이하(%)면 한도 임박으로 본다
+const USAGE_WARN_LEFT = 25;
 
 const App = {
   state: {
@@ -680,7 +682,8 @@ const App = {
   // ── AI 도구 남은 사용량 (상단바 표시) ──
   // 설치된 도구는 항상 표시한다. 사용량을 못 구하면 값 자리를 '--' 로 두고 게이지는 유지.
   // u 형태: { windows: [{windowMinutes, usedPercent, resetsAt}], plan, mtimeMs }
-  renderUsageGauge(elId, name, u, installed) {
+  // scoped: 지금 쓰는 모델의 전용 한도 그룹({name, windows}) — 있으면 칩의 기본 표시 대상이 된다
+  renderUsageGauge(elId, name, u, installed, scoped) {
     const el = document.getElementById(elId);
     if (!el) return;
     if (!installed) {            // 설치되지 않은 도구는 자리조차 차지하지 않는다
@@ -699,9 +702,27 @@ const App = {
     // 칩에는 가장 적게 남은 윈도우 하나만 이름과 함께 보인다 — 나머지 윈도우는 툴팁.
     // 여유가 있을 때는 중립색으로 두고, 바닥이 가까울 때만 색으로 알린다.
     const left = (w) => Math.max(0, 100 - Math.round(w.usedPercent));
-    const worst = u.windows.reduce((a, w) => (left(w) < left(a) ? w : a));
+    let worst = u.windows.reduce((a, w) => (left(w) < left(a) ? w : a));
+    let worstLabel = label(worst.windowMinutes);
+    const sw = scoped && scoped.windows.reduce((a, w) => (left(w) < left(a) ? w : a), scoped.windows[0]);
+    if (sw) {
+      // 모델 전용 한도를 쓰는 중이면 그 한도가 기본. 5시간이 먼저 바닥나면 5시간을,
+      // 전체 주간은 임박했고 모델 한도보다 적게 남았을 때만 대신 보인다.
+      const five = u.windows.find((w) => w.windowMinutes === 300);
+      const week = u.windows.find((w) => w.windowMinutes === 10080);
+      worst = sw;
+      worstLabel = scoped.name;
+      if (week && left(week) <= USAGE_WARN_LEFT && left(week) <= left(worst)) {
+        worst = week;
+        worstLabel = label(week.windowMinutes);
+      }
+      if (five && left(five) < left(worst)) {
+        worst = five;
+        worstLabel = label(five.windowMinutes);
+      }
+    }
     const worstLeft = left(worst);
-    const level = worstLeft <= 10 ? 'crit' : worstLeft <= 25 ? 'warn' : 'ok';
+    const level = worstLeft <= 10 ? 'crit' : worstLeft <= USAGE_WARN_LEFT ? 'warn' : 'ok';
     // 마지막 조회가 실패했거나 값이 오래됐으면 마지막 값을 그대로 두되 옅게 표시한다
     const stale = !!u.error || Date.now() - u.mtimeMs > USAGE_STALE_MS;
     el.className = 'gauge usage ' + level + (stale ? ' stale' : '');
@@ -716,7 +737,7 @@ const App = {
     pct.textContent = worstLeft + '%';
     const win = document.createElement('span');
     win.className = 'u-win';
-    win.textContent = label(worst.windowMinutes);
+    win.textContent = worstLabel;
     el.append(name, meter, pct, win);
     el.title = tr('{name} 남은 사용량:', { name }) + '\n' + u.windows.map((w) =>
       tr('{label} {pct}% 남음', { label: label(w.windowMinutes), pct: (100 - w.usedPercent).toFixed(1) }) +
@@ -774,8 +795,26 @@ const App = {
       installed = !!(await ta.aiToolsInstalled()).claude;
       if (installed) u = await ta.claudeUsage();
     } catch (_) { return; /* IPC 실패 — 직전 표시를 그대로 둔다 */ }
-    App.renderUsageGauge('panel-claude', 'Claude', u, installed);
+    App._claudeUsage = { u, installed };
+    App.renderClaudeUsage();
+  },
+
+  // 모델이 바뀌면 폴링을 기다리지 않고 칩을 다시 그릴 수 있게 마지막 값으로 렌더를 분리한다
+  renderClaudeUsage() {
+    const c = App._claudeUsage;
+    if (!c) return;
+    App.renderUsageGauge('panel-claude', 'Claude', c.u, c.installed, App.claudeScopedGroup(c.u));
     App.syncUsageHint();
+  },
+
+  // 포커스된 Claude 세션의 모델에 전용 한도 그룹(Fable 등)이 있으면 그 그룹
+  claudeScopedGroup(u) {
+    if (!u || !u.groups || !u.groups.length || !App.contextStatsFor) return null;
+    const id = (App.isSplit() ? App.paneSessionId(App.split.focused) : null) || App.state.activeId;
+    const st = id ? App.contextStatsFor(id) : null;
+    if (!st || st.agent !== 'claude') return null;
+    const model = `${st.model || ''} ${st.modelLabel || ''}`.toLowerCase();
+    return u.groups.find((g) => g.name && model.includes(g.name.toLowerCase())) || null;
   },
 
   // Antigravity 는 `agy usage --json` 으로 그룹별 잔여량을 얻는다.
@@ -968,6 +1007,7 @@ const App = {
       App.saveSplitState();
     }
     App.state.activeId = id;
+    App.renderClaudeUsage(); // 포커스 세션의 모델에 따라 칩이 보여 줄 한도가 달라진다
     App.state.projectEmptyId = null; // 세션 활성화 = 빈 프로젝트 시작 화면 해제
     localStorage.setItem('ta-active-session', id); // 웹뷰 리로드 복구 시 활성 세션 유지용
     const cur = App.state.sessions.find((x) => x.id === id);

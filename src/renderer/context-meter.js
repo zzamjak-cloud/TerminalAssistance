@@ -414,6 +414,7 @@ if (typeof App !== 'undefined') {
       const recheckZeroBanner = !!(stats && stats.agent === 'claude' && stats.mainCurrent === 0 && isUnversionedClaudeModel(stats.model));
       if (!prev || prev.sig !== sig || recheckZeroBanner) {
         App.renderPaneContexts();
+        if (App.renderClaudeUsage) App.renderClaudeUsage();
         if (App.renderPaneSubagents) App.renderPaneSubagents();
         if (typeof renderSidebar === 'function') renderSidebar();
         if (App._dashOpen && App.refreshDashboard) App.refreshDashboard();

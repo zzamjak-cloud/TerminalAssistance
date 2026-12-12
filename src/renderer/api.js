@@ -161,7 +161,7 @@
     gitDiscardPaths: (cwd, paths) => invoke('git_discard_paths', { cwd, paths }),
     // 코덱스 사용량 { windows: [{windowMinutes, usedPercent, resetsAt}], plan, mtimeMs } | null
     codexUsage: () => invoke('codex_usage'),
-    // Claude Code 사용량 — 코덱스와 같은 모양 { windows, plan, mtimeMs } | null
+    // Claude Code 사용량 — 코덱스와 같은 모양 { windows, plan, mtimeMs } + groups(모델별 한도) | null
     claudeUsage: () => invoke('claude_usage'),
     // Antigravity 사용량 — 같은 모양 + groups: [{name, windows}] (agy usage --json 으로 조회)
     antigravityUsage: () => invoke('antigravity_usage'),

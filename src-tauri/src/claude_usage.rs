@@ -33,8 +33,17 @@ pub struct UsageWindow {
 }
 
 #[derive(Serialize, Clone)]
+pub struct QuotaGroup {
+    pub name: String,
+    pub windows: Vec<UsageWindow>,
+}
+
+#[derive(Serialize, Clone)]
 pub struct ClaudeUsage {
     pub windows: Vec<UsageWindow>, // 5시간 → 주간 순. 한 번도 성공하지 못했으면 비어 있다
+    // 모델별 한도(Fable·Opus 등) — 전체 한도와 따로 소진되므로 툴팁에 이름과 함께 보인다
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<QuotaGroup>,
     pub plan: Option<String>,
     #[serde(rename = "mtimeMs")]
     pub mtime_ms: u64, // 마지막 성공 조회 시각 (데이터 신선도 판단용)
@@ -242,6 +251,40 @@ fn fetch(token: &str) -> Result<serde_json::Value, FetchError> {
     serde_json::from_str(&body).map_err(|_| FetchError::Network)
 }
 
+/// 모델별 한도 → 그룹. 새 모델은 limits 배열의 weekly_scoped 항목(scope.model.display_name)으로만
+/// 오고, 예전 모델은 seven_day_opus / seven_day_sonnet 버킷으로 온다 — 둘 다 받는다.
+fn scoped_groups(v: &serde_json::Value) -> Vec<QuotaGroup> {
+    let mut groups: Vec<QuotaGroup> = Vec::new();
+    let mut push = |name: &str, w: UsageWindow| {
+        if !groups.iter().any(|g| g.name.eq_ignore_ascii_case(name)) {
+            groups.push(QuotaGroup { name: name.to_string(), windows: vec![w] });
+        }
+    };
+    for l in v.get("limits").and_then(|x| x.as_array()).into_iter().flatten() {
+        let minutes = match l.get("group").and_then(|x| x.as_str()) {
+            Some("weekly") => WEEK_MIN,
+            Some("session") => FIVE_HOUR_MIN,
+            _ => continue,
+        };
+        let Some(scope) = l.get("scope").filter(|s| s.is_object()) else { continue };
+        let name = scope
+            .pointer("/model/display_name")
+            .or_else(|| scope.pointer("/surface/display_name"))
+            .and_then(|x| x.as_str());
+        let used = l.get("percent_precise").or_else(|| l.get("percent")).and_then(|x| x.as_f64());
+        if let (Some(name), Some(used)) = (name, used) {
+            let resets_at = l.get("resets_at").and_then(|x| x.as_str()).and_then(rfc3339_secs);
+            push(name, UsageWindow { window_minutes: minutes, used_percent: used, resets_at });
+        }
+    }
+    for (key, name) in [("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")] {
+        if let Some(w) = window_of(v.get(key), WEEK_MIN) {
+            push(name, w);
+        }
+    }
+    groups
+}
+
 /// 응답 → 표시용 사용량. 버킷이 하나도 없으면 None.
 fn parse_usage(v: &serde_json::Value, plan: Option<String>, now: u64) -> Option<ClaudeUsage> {
     let windows: Vec<UsageWindow> = [
@@ -254,7 +297,7 @@ fn parse_usage(v: &serde_json::Value, plan: Option<String>, now: u64) -> Option<
     if windows.is_empty() {
         return None;
     }
-    Some(ClaudeUsage { windows, plan, mtime_ms: now, error: None, retry_at_ms: None })
+    Some(ClaudeUsage { windows, groups: scoped_groups(v), plan, mtime_ms: now, error: None, retry_at_ms: None })
 }
 
 /// 실제 조회 1회 (블로킹). 만료가 확실한 토큰으로는 네트워크를 쓰지 않는다.
@@ -288,12 +331,13 @@ fn schedule_retry(st: &mut State, err: FetchError, now: u64) {
 fn view(st: &State, now_secs: u64) -> ClaudeUsage {
     let mut u = st.last_good.clone().unwrap_or(ClaudeUsage {
         windows: Vec::new(),
+        groups: Vec::new(),
         plan: None,
         mtime_ms: 0,
         error: None,
         retry_at_ms: None,
     });
-    for w in &mut u.windows {
+    for w in u.windows.iter_mut().chain(u.groups.iter_mut().flat_map(|g| g.windows.iter_mut())) {
         if w.resets_at.is_some_and(|t| t <= now_secs) {
             w.used_percent = 0.0;
             w.resets_at = None;
@@ -423,6 +467,29 @@ mod tests {
         let u = view(&st, 200);
         assert_eq!((u.windows[0].used_percent, u.windows[0].resets_at), (0.0, None));
         assert_eq!(u.windows[1].used_percent, 10.0);
+    }
+
+    #[test]
+    fn scoped_model_limits_become_groups() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"{"five_hour":{"utilization":6.0},"seven_day":{"utilization":58.0},
+                "seven_day_opus":null,"seven_day_sonnet":{"utilization":12.0},
+                "limits":[
+                  {"kind":"session","group":"session","percent":6,"scope":null},
+                  {"kind":"weekly_all","group":"weekly","percent":58,"scope":null},
+                  {"kind":"weekly_scoped","group":"weekly","percent":36,"percent_precise":35.6,
+                   "resets_at":"2026-12-14T03:00:00.170761+00:00",
+                   "scope":{"model":{"id":null,"display_name":"Fable"},"surface":null}}]}"#,
+        )
+        .unwrap();
+        let u = parse_usage(&v, None, 0).unwrap();
+        // 범위 없는 항목은 windows 와 같은 값이라 그룹으로 만들지 않는다
+        let names: Vec<&str> = u.groups.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["Fable", "Sonnet"]);
+        let w = &u.groups[0].windows[0];
+        assert_eq!((w.window_minutes, w.used_percent), (WEEK_MIN, 35.6));
+        assert!(w.resets_at.is_some());
+        assert_eq!(u.windows.len(), 2);
     }
 
     #[test]
