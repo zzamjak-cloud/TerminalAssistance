@@ -1185,8 +1185,8 @@ const App = {
     const id = App.state.activeId;
     if (!id) return;
     const composer = TerminalView.composerForSession(id);
-    if (composer && !composer.input.disabled) App.insertComposerText(composer, id, quotePath(path) + ' ');
-    else TerminalView.paste(id, quotePath(path) + ' ');
+    if (composer && !composer.input.disabled) App.insertComposerText(composer, id, quotePath(path, true) + ' ');
+    else TerminalView.paste(id, quotePath(path, true) + ' ');
   },
 
   // 화면 좌표 아래의 패널 작성기 (입력창·예약 목록 등 작성기 영역 전체)

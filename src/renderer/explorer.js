@@ -183,7 +183,7 @@ Object.assign(App, {
         if (ghost) ghost.remove();
         setHover(null);
         const target = findTarget(ev);
-        const quoted = quotePath(absPath);
+        const quoted = quotePath(absPath, true);
         if (target && (target.id === 'file-tree' || target.classList.contains('tree-row'))) {
           // 탐색기 안에서의 이동 — 대상 폴더로 rename
           void App.moveTreeEntry(absPath, target.id === 'file-tree' ? App._tree.root : target.dataset.path);

@@ -51,8 +51,8 @@ function formatRelativeTime(ms) {
 }
 
 // 공백 포함 경로만 따옴표 (Claude Code 가 경로를 이미지 칩으로 인식)
-function quotePath(p) {
-  return /\s/.test(p) ? '"' + p + '"' : p;
+function quotePath(p, always = false) {
+  return always || /\s/.test(p) ? '"' + p + '"' : p;
 }
 
 // innerHTML 템플릿에 사용자 입력값을 삽입할 때의 이스케이프
