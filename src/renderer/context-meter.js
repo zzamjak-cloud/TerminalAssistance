@@ -273,6 +273,11 @@ function analyzeContextEfficiency(usage) {
       name: s.name || s.id,
       role: s.role || null,
       model: s.model || null,
+      // 모델을 알 수 없으면 에이전트명 폴백 대신 null — 칩을 아예 숨긴다
+      modelLabel: s.model && formatModelDisplayName(s.model, usage.agent) !== agentDisplayName(usage.agent)
+        ? formatModelDisplayName(s.model, usage.agent)
+        : null,
+      task: s.task || null,
       status: s.status || null,
       window: sw,
       current: sc,
@@ -407,7 +412,7 @@ if (typeof App !== 'undefined') {
         ? JSON.stringify([
             stats.agent, stats.convId, stats.model || '', stats.mainCurrent, stats.window, stats.mainCalls,
             stats.mainCacheHitPct, stats.mainDelta, stats.subCount, stats.subTotalAll,
-            stats.subagents.map((s) => [s.id, s.current, s.calls, s.status]),
+            stats.subagents.map((s) => [s.id, s.current, s.calls, s.status, s.model, s.task]),
           ])
         : '';
       App._ctxUsage.set(sessionId, { usage: usage || null, stats, fetchedAt: now, sig });
@@ -896,7 +901,7 @@ if (typeof App !== 'undefined') {
         const list = document.createElement('div');
         list.className = 'ctx-pop-sublist';
         // 메인 요약 1줄 + 서브 에이전트 목록
-        const addItem = (name, cur, win, pct, tot, cachePct, calls, isMain) => {
+        const addItem = (name, cur, win, pct, tot, cachePct, calls, isMain, modelLabel) => {
           const r = document.createElement('div');
           r.className = 'ctx-pop-subrow' + (isMain ? ' is-main' : '');
           const nEl = document.createElement('span');
@@ -906,6 +911,7 @@ if (typeof App !== 'undefined') {
           const mEl = document.createElement('span');
           mEl.className = 'ctx-pop-submeta';
           const parts = [pct !== null ? `${formatTokens(cur)} (${pct}%)` : formatTokens(cur)];
+          if (modelLabel) parts.unshift(modelLabel);
           parts.push(tr('누적 {tok}', { tok: formatTokens(tot) }));
           if (cachePct !== null) parts.push(tr('캐시 {pct}%', { pct: cachePct }));
           if (calls > 0) parts.push(`${calls}×`);
@@ -924,7 +930,7 @@ if (typeof App !== 'undefined') {
           true,
         );
         for (const sub of stats.subagents) {
-          addItem(sub.name, sub.current, sub.window, sub.pct, sub.totalAll, sub.cacheHitPct, sub.calls, false);
+          addItem(sub.name, sub.current, sub.window, sub.pct, sub.totalAll, sub.cacheHitPct, sub.calls, false, sub.modelLabel);
         }
         secSub.appendChild(list);
 

@@ -84,7 +84,7 @@ module.exports = {
       },
       subagents: [
         {
-          id: 's1', name: 'Explore', role: 'explore', window: 200000,
+          id: 's1', name: 'Explore', role: 'explore', window: 200000, model: 'claude-haiku-5-5', task: '코드 구조 탐색',
           metrics: { current: 60000, peak: 60000, inputTokens: 10000, cacheCreateTokens: 10000, cacheReadTokens: 180000, outputTokens: 2000, calls: 4 },
         },
         {
@@ -95,6 +95,8 @@ module.exports = {
     });
     t.check('메인 창 점유율은 서브와 합산하지 않는다', withSubs.mainPct === 25 && withSubs.subagents[0].pct === 30 && withSubs.subagents[1].pct === 20);
     t.check('누적 소비 비중은 메인+서브 합산 기준', withSubs.subCount === 2 && withSubs.subTotalAll === 304000 && withSubs.subSharePct === 75 && withSubs.mainSharePct === 25);
+    t.check('서브 모델명·작업 요약 노출', withSubs.subagents[0].modelLabel === 'Haiku 5.5' && withSubs.subagents[0].task === '코드 구조 탐색');
+    t.check('서브 모델을 모르면 모델 칩 없음', withSubs.subagents[1].modelLabel === null && withSubs.subagents[1].task === null);
     t.check('서브 비중 60% 이상은 경고 진단', withSubs.level === 'warn' && withSubs.diagKey.includes('서브 에이전트가 전체 토큰의'));
 
     // 6. 직전 턴 급증 감지

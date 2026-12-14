@@ -371,10 +371,18 @@ if (typeof App !== 'undefined') {
             const cls = info.attention ? `att-${info.attention}` : `st-${info.state}`;
             row.className = 'pane-sub-row ' + cls;
 
+            // 서브 에이전트별 컨텍스트·캐시·모델·작업 (로그/DB 매칭이 있을 때만)
+            const subCtx = typeof App.subagentContextFor === 'function' ? App.subagentContextFor(sess.id, sub.id) : null;
+            const modelLabel = subCtx ? subCtx.modelLabel : null;
+            const task = subCtx ? subCtx.task : null;
+            // 한 줄 요약: 맡은 작업 · 지금 쓰는 도구
+            const activity = [task, sub.detail].filter(Boolean).join(' · ');
+
             const tipParts = [sub.name || sub.id];
             if (sub.role && sub.role !== sub.name) tipParts.push(sub.role);
+            if (modelLabel) tipParts.push(modelLabel);
             if (info.restarts > 0) tipParts.push(tr('재시작 {n}회', { n: info.restarts }));
-            if (sub.detail) tipParts.push(sub.detail);
+            if (activity) tipParts.push(activity);
             if (sub.source) tipParts.push(`[${sub.source}]`);
             if (info.sinceUpdateMs > 0) tipParts.push(tr('갱신 {t} 전', { t: formatSubagentAge(info.sinceUpdateMs) }));
             row.title = tipParts.join(' · ');
@@ -395,6 +403,14 @@ if (typeof App !== 'undefined') {
               row.appendChild(role);
             }
 
+            if (modelLabel) {
+              const mdl = document.createElement('span');
+              mdl.className = 'pane-sub-model';
+              mdl.textContent = modelLabel;
+              mdl.title = subCtx.model || modelLabel;
+              row.appendChild(mdl);
+            }
+
             if (info.restarts > 0) {
               const rs = document.createElement('span');
               rs.className = 'pane-sub-restarts' + (info.restarts >= SUBAGENT_LOOP_RESTARTS ? ' warn' : '');
@@ -405,11 +421,11 @@ if (typeof App !== 'undefined') {
 
             const detail = document.createElement('span');
             detail.className = 'pane-sub-detail';
-            detail.textContent = sub.detail || '';
+            detail.textContent = activity;
+            // 말줄임으로 잘려도 호버로 전체 작업 설명·도구를 볼 수 있게 한다
+            if (activity) detail.title = activity;
             row.appendChild(detail);
 
-            // 서브 에이전트별 컨텍스트·캐시 칩 (로그/DB 매칭이 있을 때만 표시)
-            const subCtx = typeof App.subagentContextFor === 'function' ? App.subagentContextFor(sess.id, sub.id) : null;
             if (subCtx && subCtx.current > 0 && typeof formatTokens === 'function') {
               const ctxChip = document.createElement('span');
               const high = (subCtx.pct !== null && subCtx.pct >= 75) || (subCtx.pct === null && subCtx.current >= 200_000);

@@ -77,6 +77,9 @@ pub struct SubagentContextUsage {
     pub window: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
+    /// 맡은 작업 한 줄 요약 (Claude meta.json 의 description)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
     pub metrics: TokenMetrics,
     #[serde(rename = "updatedAtMs", skip_serializing_if = "Option::is_none")]
     pub updated_at_ms: Option<u64>,
@@ -289,6 +292,7 @@ fn parse_claude_inline_sidechains(lines: &[String]) -> Vec<SubagentContextUsage>
                 model,
                 window,
                 status: None,
+                task: None,
                 metrics,
                 updated_at_ms: None,
             });
@@ -351,6 +355,18 @@ fn read_claude_subagent_files(main_transcript: &Path, sid: &str) -> Vec<Subagent
             .and_then(|m| m["description"].as_str())
             .filter(|s| !s.trim().is_empty())
             .map(|s| short_label(s, 36));
+        let task = meta
+            .as_ref()
+            .and_then(|m| m["description"].as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.trim().chars().take(500).collect::<String>());
+        // 첫 응답 전에는 로그에 모델이 없으므로 meta.json 의 지정 모델로 보충한다
+        let model = model.or_else(|| {
+            meta.as_ref()
+                .and_then(|m| m["model"].as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        });
         let role_short = role.as_deref().map(|r| r.rsplit(':').next().unwrap_or(r).to_string());
         let name = desc
             .or(role_short)
@@ -363,6 +379,7 @@ fn read_claude_subagent_files(main_transcript: &Path, sid: &str) -> Vec<Subagent
             model,
             window,
             status: None,
+            task,
             metrics,
             updated_at_ms: (mtime > 0).then_some(mtime),
         });
@@ -550,6 +567,7 @@ fn read_codex_subagents_in(state_db: &Path, parent_id: &str) -> Vec<SubagentCont
             model,
             window,
             status: status_opt,
+            task: None,
             metrics,
             updated_at_ms: u64::try_from(updated_ms).ok().filter(|&v| v > 0),
         });
@@ -681,6 +699,7 @@ pub fn antigravity_usage_in(agy_dir: &Path, cwd: &str, created_at_ms: u64) -> Op
                     model: sub_model,
                     window: sub_win,
                     status: norm_status,
+                    task: None,
                     metrics: sub_m,
                     updated_at_ms: crate::agent_history::parse_ts_ms(&modified),
                 });
@@ -857,6 +876,7 @@ pub fn opencode_usage_in(db_path: &Path, cwd: &str, hook_sid: Option<&str>, crea
                     model: sub_model,
                     window: sub_win,
                     status: None,
+                    task: None,
                     metrics: sub_m,
                     updated_at_ms: u64::try_from(updated).ok().filter(|&v| v > 0),
                 });
@@ -1633,6 +1653,7 @@ nn/tmp/rollout-y.jsonl\nn/Users/u/.codex/sessions/2026/12/04/notes.jsonl\np300\n
         let ag1 = u.subagents.iter().find(|x| x.id == "ag1").unwrap();
         assert_eq!(ag1.name, "코드 구조 탐색");
         assert_eq!(ag1.role.as_deref(), Some("oh-my-claudecode:explore"));
+        assert_eq!(ag1.task.as_deref(), Some("코드 구조 탐색"));
         assert_eq!(ag1.metrics.current, 2000);
         assert_eq!(ag1.metrics.cache_read_tokens, 1700);
         let _ = fs::remove_dir_all(&dir);
