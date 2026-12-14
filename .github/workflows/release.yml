@@ -1,10 +1,16 @@
 # 태그 푸시(v*) → macOS/Windows 빌드 → GitHub Release 게시 + 자동 업데이트용 latest.json 생성
+# 수동 실행(workflow_dispatch)은 빌드·검증만 하고 게시하지 않는다 — 러너 변경 리허설용.
+#
+# macOS 러너: 저장소 변수 MAC_RUNNER 가 있으면 그 라벨(JSON 배열, 예: ["self-hosted","ta-release"])의
+# 셀프 호스티드 러너에서, 없으면 GitHub 호스티드 macos-latest 에서 빌드한다.
+# 설치·전환 절차: docs/self-hosted-runner.md
 name: Release
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 # 같은 태그로 재푸시 시 동시 실행 방지 — 자산·latest.json 서명 불일치(v0.6.0 사고) 재발 방지
 concurrency:
@@ -23,7 +29,9 @@ jobs:
             args: '--target universal-apple-darwin'
           - platform: windows-latest
             args: ''
-    runs-on: ${{ matrix.platform }}
+    runs-on: ${{ matrix.platform == 'macos-latest' && vars.MAC_RUNNER && fromJSON(vars.MAC_RUNNER) || matrix.platform }}
+    # 개인 Mac 에서는 키체인 접근 팝업 등으로 조용히 멈출 수 있다 — 무한 대기 방지
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
 
@@ -31,14 +39,28 @@ jobs:
         with:
           node-version: 22
 
+      # 셀프 호스티드(개인 Mac)에서는 사용자의 ~/.rustup·~/.cargo 를 건드리지 않도록
+      # 툴체인 설치·캐시 정리 액션을 건너뛰고 타깃 설치 여부만 확인한다.
       - uses: dtolnay/rust-toolchain@stable
+        if: runner.environment != 'self-hosted'
         with:
           # macOS 유니버설 빌드용 두 타깃
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2
+        if: runner.environment != 'self-hosted'
         with:
           workspaces: './src-tauri -> target'
+
+      - name: Rust 타깃 확인 (셀프 호스티드)
+        if: runner.environment == 'self-hosted'
+        run: |
+          rustc --version
+          installed="$(rustup target list --installed)"
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            echo "$installed" | grep -qx "$t" \
+              || { echo "::error::Rust 타깃 $t 이 없습니다: rustup target add $t"; exit 1; }
+          done
 
       - name: 프론트 의존성 설치
         run: npm install
@@ -49,8 +71,10 @@ jobs:
       # 서명하면 designated requirement 가 `identifier + certificate leaf` 가 되어
       # 릴리즈가 바뀌어도 사용자 권한이 유지된다.
       # 인증서 준비: bash scripts/macos-selfsign.sh export → 출력된 값을 리포 secret 에 등록.
+      # 호스티드 러너 전용 — 셀프 호스티드에서 돌리면 개인 Mac 의 기본 키체인·검색 목록을
+      # 바꾸고 sudo 암호를 기다리며 멈춘다.
       - name: macOS 코드사인 인증서 가져오기
-        if: matrix.platform == 'macos-latest'
+        if: matrix.platform == 'macos-latest' && runner.environment != 'self-hosted'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -90,6 +114,56 @@ jobs:
           security find-identity -v -p codesigning | grep -qF "$APPLE_SIGNING_IDENTITY" \
             || { echo "::error::서명 신원 '$APPLE_SIGNING_IDENTITY' 을 찾을 수 없습니다."; exit 1; }
 
+      # 셀프 호스티드는 로그인 키체인에 이미 들어 있는 같은 인증서(~/.tauri/terminalassistance-codesign.p12)를
+      # SHA-1 해시로 지정한다 — 해시 지정은 codeSign 신뢰 설정 없이 서명되므로 sudo 가 필요 없다.
+      - name: macOS 서명 신원 준비 (셀프 호스티드)
+        if: matrix.platform == 'macos-latest' && runner.environment == 'self-hosted'
+        env:
+          CERT_NAME: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          hash="$(security find-certificate -c "${CERT_NAME:-Terminal Assistance Code Signing}" -Z \
+            "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null | awk '/SHA-1 hash/{print $3; exit}')"
+          [ -n "$hash" ] || { echo "::error::로그인 키체인에 코드사인 인증서가 없습니다. docs/self-hosted-runner.md 참고"; exit 1; }
+          echo "TA_SIGN_HASH=$hash" >> "$GITHUB_ENV"
+
+      # 게시 전 관문 — tauri-action 은 빌드 직후 바로 자산과 latest.json 을 올리므로, 인증서가
+      # 바뀐 채 게시되면 모든 사용자의 macOS 권한이 초기화된다. 같은 신원으로 시험 서명한
+      # designated requirement 가 직전 릴리스 앱의 것과 같을 때만 빌드로 넘어간다.
+      - name: macOS 서명 신원 일치 확인 (게시 전)
+        if: matrix.platform == 'macos-latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGN_ID: ${{ env.TA_SIGN_HASH || secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/sigcheck"
+          rm -rf "$work"; mkdir -p "$work/prev"
+          cp /usr/bin/true "$work/probe"
+          codesign --force --timestamp=none -i cloud.zzamjak.terminalassistance -s "$SIGN_ID" "$work/probe"
+          new_dr="$(codesign -d -r- "$work/probe" 2>&1 | grep '^designated' || true)"
+
+          # macOS 빌드가 빠진 릴리스(러너 실패 등)는 건너뛰고 macOS 자산이 있는 가장 최근 것과 비교
+          prev_tag=""
+          for t in $(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+                       --limit 10 --json tagName --jq '.[].tagName' | grep -vx "$GITHUB_REF_NAME"); do
+            if gh release download "$t" -R "$GITHUB_REPOSITORY" \
+                 -p 'Terminal.Assistance_universal.app.tar.gz' -D "$work/prev" 2>/dev/null; then
+              prev_tag="$t"; break
+            fi
+          done
+          [ -n "$prev_tag" ] || { echo "::error::비교할 직전 macOS 릴리스를 찾지 못했습니다."; exit 1; }
+          tar xzf "$work/prev/Terminal.Assistance_universal.app.tar.gz" -C "$work/prev"
+          prev_app="$work/prev/Terminal Assistance.app"
+          prev_dr="$(codesign -d -r- "$prev_app" 2>&1 | grep '^designated')"
+
+          echo "직전($prev_tag): $prev_dr"
+          echo "이번:          $new_dr"
+          [ "$new_dr" = "$prev_dr" ] \
+            || { echo "::error::서명 조건이 직전 릴리스와 다릅니다. 이대로 게시하면 모든 사용자의 macOS 권한이 초기화됩니다."; exit 1; }
+          echo "TA_PREV_APP=$prev_app" >> "$GITHUB_ENV"
+          echo "TA_PREV_TAG=$prev_tag" >> "$GITHUB_ENV"
+
+      # 수동 실행이면 tagName 이 비어 빌드만 하고 게시하지 않는다.
       - name: 빌드 & 릴리즈 게시
         uses: tauri-apps/tauri-action@v0
         env:
@@ -98,10 +172,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # Tauri 가 번들링 중에 서명해야 한다. 번들 후 따로 서명하면 이미 만들어진
           # .app.tar.gz 와 그 업데이터 서명(.sig)이 미서명 번들을 가리키게 된다.
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_SIGNING_IDENTITY: ${{ env.TA_SIGN_HASH || secrets.APPLE_SIGNING_IDENTITY }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: 'Terminal Assistance ${{ github.ref_name }}'
+          tagName: ${{ github.event_name == 'push' && github.ref_name || '' }}
+          releaseName: ${{ github.event_name == 'push' && format('Terminal Assistance {0}', github.ref_name) || '' }}
           releaseBody: '변경 사항: https://github.com/zzamjak-cloud/TerminalAssistance/blob/main/CHANGELOG.md'
           releaseDraft: false
           prerelease: false
@@ -109,9 +183,11 @@ jobs:
 
       # 서명이 조용히 빠지면 사용자 쪽 권한 팝업이 그대로 재발하므로 산출물을 직접 확인한다.
       # designated requirement 에 cdhash 가 남아 있으면 = 서명 실패(ad-hoc) 이므로 실패 처리.
+      # 주의: 태그 실행에서는 이 단계가 게시 '후'에 돈다 — 실패하면 해당 릴리스를 즉시 내려야 한다.
       - name: macOS 서명 결과 검증
         if: matrix.platform == 'macos-latest'
         run: |
+          set -euo pipefail
           APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/Terminal Assistance.app"
           codesign -dv "$APP"
           DR="$(codesign -d -r- "$APP" 2>&1 | tail -1)"
@@ -124,3 +200,36 @@ jobs:
           echo "$DR" | grep -q 'certificate leaf' \
             || { echo "::error::designated requirement 에 인증서 조건이 없습니다."; exit 1; }
           codesign --verify --deep --strict "$APP"
+
+          # 직전 릴리스와 같은 서명 조건 (게시 전 관문과 같은 기준을 실제 산출물로 재확인)
+          PREV_DR="$(codesign -d -r- "$TA_PREV_APP" 2>&1 | grep '^designated')"
+          NEW_DR="$(codesign -d -r- "$APP" 2>&1 | grep '^designated')"
+          [ "$NEW_DR" = "$PREV_DR" ] \
+            || { echo "::error::서명 조건이 직전 릴리스($TA_PREV_TAG)와 다릅니다."; exit 1; }
+
+          # 유니버설 빌드 유지 — Intel Mac 사용자가 업데이트에서 빠지지 않게
+          exe() { echo "$1/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$1/Contents/Info.plist")"; }
+          ARCHS="$(lipo -archs "$(exe "$APP")")"
+          echo "아키텍처: $ARCHS"
+          case " $ARCHS " in *" x86_64 "*) ;; *) echo "::error::x86_64 가 빠졌습니다."; exit 1 ;; esac
+          case " $ARCHS " in *" arm64 "*) ;; *) echo "::error::arm64 가 빠졌습니다."; exit 1 ;; esac
+
+          # 최소 macOS 버전이 직전 릴리스보다 올라가면 구형 macOS 사용자가 업데이트 후 실행 불가
+          minos() {
+            otool -arch "$2" -l "$1" | awk '
+              /LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX/ { f = 1 }
+              f && ($1 == "minos" || $1 == "version") { print $2; exit }'
+          }
+          higher() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
+          for a in arm64 x86_64; do
+            n="$(minos "$(exe "$APP")" "$a")"; p="$(minos "$(exe "$TA_PREV_APP")" "$a")"
+            echo "minos $a: 이번 $n / 직전 $p"
+            [ -n "$n" ] && [ -n "$p" ] || { echo "::error::$a 최소 macOS 버전을 읽지 못했습니다."; exit 1; }
+            if higher "$n" "$p"; then echo "::error::$a 최소 macOS 버전이 $p → $n 으로 올라갔습니다."; exit 1; fi
+          done
+          plist_min() { /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$1/Contents/Info.plist" 2>/dev/null || true; }
+          N="$(plist_min "$APP")"; P="$(plist_min "$TA_PREV_APP")"
+          echo "LSMinimumSystemVersion: 이번 ${N:-없음} / 직전 ${P:-없음}"
+          if [ -n "$N" ] && [ -n "$P" ] && higher "$N" "$P"; then
+            echo "::error::LSMinimumSystemVersion 이 $P → $N 으로 올라갔습니다."; exit 1
+          fi
