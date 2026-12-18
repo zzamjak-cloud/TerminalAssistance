@@ -997,7 +997,10 @@ const TerminalView = {
       // 폴백으로 떨어져 Tauri 웹뷰에서는 아무것도 열리지 않는다 — 외부 브라우저로 연결한다.
       // file:// · 절대경로 하이퍼링크는 브라우저가 아니라 파일 미리보기로 연다.
       linkHandler: {
-        activate: (_ev, uri) => (/^(?:file:|[\\/~]|[A-Za-z]:[\\/])/.test(String(uri))
+        // 기본값(false)이면 xterm 이 http/https 외 OSC 8 링크를 아예 등록하지 않아
+        // Antigravity CLI 의 file:// 링크가 클릭 대상조차 되지 않는다. 비 http 스킴은 아래 activate 가 거른다.
+        allowNonHttpProtocols: true,
+        activate:(_ev, uri) => (/^(?:file:|[\\/~]|[A-Za-z]:[\\/])/.test(String(uri))
           ? App.openFileLinkPreview(session.id, String(uri))
           : this.openExternalUrl(uri))
       }
