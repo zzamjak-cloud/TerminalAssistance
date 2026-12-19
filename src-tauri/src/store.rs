@@ -108,6 +108,12 @@ pub struct Settings {
     /// 탭 안의 에이전트가 로컬 API(`ta` CLI·MCP)로 탭을 만들고 지시하도록 허용 — 켠 뒤 새로 연 탭부터 적용
     #[serde(rename = "agentControl", default)]
     pub agent_control: bool,
+    /// 재시작 후 세션의 지난 화면 내용을 복원 — 끄면 저장하지 않는다 (켜면 세션당 최근 출력 256KB 가 이 컴퓨터 디스크에 저장된다)
+    #[serde(rename = "restoreScreen", default = "default_true")]
+    pub restore_screen: bool,
+    /// zsh·bash 세션에 OSC 133 셸 통합(명령 종료 코드·프롬프트 위치)을 주입 — 새 세션부터 적용
+    #[serde(rename = "shellIntegration", default = "default_true")]
+    pub shell_integration: bool,
 }
 
 fn default_font_size() -> u32 {
@@ -148,6 +154,8 @@ impl Default for Settings {
             context_warn_claude_k: 200,
             context_warn_codex_pct: 60,
             agent_control: false,
+            restore_screen: true,
+            shell_integration: true,
         }
     }
 }
@@ -162,10 +170,9 @@ pub struct Draft {
     pub ticket: Option<String>,
 }
 
-/// 재시작 후 되살릴 세션 한 칸. 화면 내용(스크롤백)은 저장하지 않는다 —
-/// 죽은 화면을 되살리면 TUI 가 깨져 보이고, 토큰·비밀번호가 평문으로 디스크에 남는다.
-/// 대신 '어느 프로젝트의 어느 경로에 무슨 이름의 세션이 있었는가'만 남기고,
-/// 내용 연속성은 Claude/Codex 자신의 `--resume` 에 맡긴다.
+/// 재시작 후 되살릴 세션 한 칸. 여기에는 '어느 프로젝트의 어느 경로에 무슨 이름의 세션이 있었는가'만 남긴다.
+/// 화면 내용은 설정(restoreScreen)이 켜져 있을 때만 별도 파일(screens.rs)에 저장되고,
+/// 에이전트 대화의 연속성은 Claude/Codex 자신의 `--resume` 에 맡긴다.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct SavedSession {
     /// 지난 실행의 세션 id — 분할 배치가 이 id 로 저장돼 있어 그대로 복원해야 레이아웃이 산다

@@ -88,7 +88,7 @@ function formatSinceChange(nowMs, atMs) {
 
 // 대시보드 카드 아랫줄 — 상태 이름 대신 '얼마나 됐는지'. 상태 이름은 시각을 모를 때만 쓴다.
 // runStartedAt·changedAt 은 ms (없으면 undefined — 앱 시작 직후에는 관측된 전이가 없다)
-function dashboardTileStatusText(status, nowMs, runStartedAt, changedAt) {
+function dashboardTileStatusText(status, nowMs, runStartedAt, changedAt, exitCode) {
   const label = DASH_STATUS_TEXT[status] || status;
   if (status === 'running') {
     return runStartedAt ? tr('{t} 진행중', { t: formatRunElapsed(nowMs - runStartedAt) }) : label;
@@ -101,7 +101,11 @@ function dashboardTileStatusText(status, nowMs, runStartedAt, changedAt) {
     return tr('{n}시간째 대기', { n: Math.floor(min / 60) });
   }
   const since = formatSinceChange(nowMs, changedAt);
-  if (status === 'done') return tr('{since} 완료', { since });
+  if (status === 'done') {
+    return typeof exitCode === 'number' && exitCode !== 0
+      ? tr('{since} 실패 (종료 코드 {code})', { since, code: exitCode })
+      : tr('{since} 완료', { since });
+  }
   return label + ' · ' + since;
 }
 

@@ -200,4 +200,8 @@ exports.run = function (t) {
   t.check('완료는 언제 끝났는지', card('done', undefined, 600) === '10분 전 완료');
   t.check('대기중은 상태 · 마지막 활동', card('idle', undefined, 600) === '대기중 · 10분 전');
   t.check('시각을 모르면 상태 이름만', card('waiting') === '허가 대기' && card('running') === '진행중');
+  // 셸 통합이 알려 준 종료 코드: 0 이 아니면 완료 대신 실패로
+  const doneWith = (code) => dashboardTileStatusText('done', now, undefined, now - 600000, code);
+  t.check('종료 코드 0·없음은 그대로 완료', doneWith(0) === '10분 전 완료' && doneWith(undefined) === '10분 전 완료' && doneWith(null) === '10분 전 완료');
+  t.check('0 이 아닌 종료 코드는 실패 표기', doneWith(1) === '10분 전 실패 (종료 코드 1)');
 };

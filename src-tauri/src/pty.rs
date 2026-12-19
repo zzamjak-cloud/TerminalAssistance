@@ -16,11 +16,13 @@
 //      OS 파이프 버퍼가 차게 만들고, 결국 자식 프로세스의 write 가 블록된다
 // 또한 emit 한 텍스트를 세션별 링버퍼(scrollback)에 보관해,
 // 웹뷰가 크래시/리로드돼도 get_scrollback 으로 화면을 복원할 수 있다.
-// (디스크 영속화는 하지 않는다 — 세션은 앱 수명과 함께 끝나고,
+// (재시작 후 화면 복원은 screens.rs 가 이 스크롤백의 꼬리를 파일로 저장·되살린다.
 // 과거 작업 재개는 Claude Code 자체 세션 저장소를 통한다. claude.rs 참고)
+// 셸 통합(OSC 133, shell_integration.rs)이 켜진 zsh·bash 는 명령의 시작·종료를 알려 주므로,
+// 훅 없는 세션은 명령 종료(133;D)를 받는 즉시 완료/유휴를 판정한다 (next_status).
 use crate::i18n::{tr, trf};
 use crate::util::plock;
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{native_pty_system, Child, MasterPty, PtySize};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -87,6 +89,11 @@ pub struct SessionMeta {
     pub hook_done_ts: u64,  // 그 Stop 신호의 시각
     pub hook_done_used_ts: u64, // 이미 완료로 소비한 Stop 신호 — 같은 신호로 두 번 알리지 않는다
     pub agent_cmd: Option<String>, // 마지막으로 셸에서 실행한 claude/codex 명령 줄 — 업데이트 후 이어하기의 플래그 출처
+    // ── OSC 133 셸 통합 (zsh·bash 주입 또는 셸 자체 출력) ──
+    pub cmd_started: Option<Instant>,      // 실행 중인 명령의 시작 시각 (133;C ~ 133;D)
+    pub cmd_end: Option<(Option<i32>, u128)>, // 방금 끝난 명령 (종료 코드, 소요 ms) — 상태 스레드가 소비한다
+    pub at_prompt: bool,                   // 명령이 끝나 프롬프트에서 입력을 기다리는 중 (다음 133;C 까지)
+    pub exit_code: Option<i32>,            // 마지막 명령의 종료 코드 — 완료 표시의 성공/실패 근거
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -107,6 +114,9 @@ pub struct SessionInfo {
     /// 현재 PTY 크기 — 웹뷰 리로드 시 제어 중 세션의 격자를 복원하는 근거
     pub cols: u16,
     pub rows: u16,
+    /// 마지막 명령의 종료 코드 (OSC 133;D) — 완료 상태에서만 채운다
+    #[serde(rename = "exitCode")]
+    pub exit_code: Option<i32>,
 }
 
 impl SessionMeta {
@@ -122,6 +132,7 @@ impl SessionMeta {
             control_device_name: None,
             cols: 100, // create 의 초기 openpty 크기 — 목록 조회 시 실제 값으로 채운다
             rows: 30,
+            exit_code: if self.status == Status::Done { self.exit_code } else { None },
         }
     }
 }
@@ -180,7 +191,7 @@ impl PasteModeTracker {
 /// 원격 서버·푸시가 구독하는 세션 이벤트 (데스크톱은 기존 Tauri 이벤트를 그대로 쓴다)
 #[derive(Clone, Debug)]
 pub enum PtyEvent {
-    Status { id: String, status: Status, busy_ms: u64 },
+    Status { id: String, status: Status, busy_ms: u64, exit_code: Option<i32> },
     Created(SessionInfo),
     Exited { id: String },
     Resize { id: String, cols: u16, rows: u16 },
@@ -225,6 +236,7 @@ struct ChanInner {
     pending: Vec<u8>,    // 리더가 쌓고 이미터가 가져가는 미전송 출력
     scrollback: Vec<u8>, // 웹뷰 복구용 최근 출력 (emit 된 텍스트 기준, CAP 로 잘림)
     total: u64,          // off 발급용 논리 오프셋 (재시작 복원 시드 포함) — 복구 시 중복 제거 기준점
+    seed_len: u64,       // total 중 재시작 복원 시드가 차지한 바이트 — 셸이 실제로 낸 출력과 구분한다
     outstanding: u64,    // emit 했지만 프론트가 아직 ack 하지 않은 바이트
     closed: bool,        // 셸 종료 또는 사용자 닫기
     cols: u16,           // 현재 PTY 크기 — 원격 뷰가 같은 격자로 그리도록 스냅샷에 싣는다
@@ -247,6 +259,7 @@ impl SessionChan {
                 pending: Vec::new(),
                 scrollback: Vec::new(),
                 total: 0,
+                seed_len: 0,
                 outstanding: 0,
                 closed: false,
                 cols: 100,
@@ -257,6 +270,20 @@ impl SessionChan {
             cv: Condvar::new(),
             tap: broadcast::channel(TAP_CAP).0,
         }
+    }
+
+    /// 재시작 복원: 지난 화면을 스크롤백 초기값으로 깐다. 리더·이미터가 뜨기 전에 호출해야 셸 출력보다 앞선다.
+    /// emit 하지 않으므로 outstanding 은 그대로이고, 프론트는 스냅샷(getScrollback)으로 받는다.
+    /// PasteModeTracker 는 거치지 않는다 — 지난 세션의 모드가 새 셸의 상태로 오인되지 않게.
+    fn seeded(seed: &str) -> Self {
+        let chan = Self::new();
+        {
+            let mut g = plock(&chan.inner);
+            g.scrollback.extend_from_slice(seed.as_bytes());
+            g.total = seed.len() as u64;
+            g.seed_len = g.total;
+        }
+        chan
     }
 
     /// 스크롤백 적재 + off 발급 + 원격 tap 송신 (emit 순서 보장을 위해 같은 락 안에서)
@@ -480,12 +507,13 @@ fn emit_status(
     id: &str,
     status: Status,
     busy_ms: u128,
+    exit_code: Option<i32>,
 ) {
     let _ = app.emit(
         "ta:status",
-        serde_json::json!({ "sessionId": id, "status": status, "busyMs": busy_ms }),
+        serde_json::json!({ "sessionId": id, "status": status, "busyMs": busy_ms, "exitCode": exit_code }),
     );
-    let _ = events.send(PtyEvent::Status { id: id.to_string(), status, busy_ms: busy_ms as u64 });
+    let _ = events.send(PtyEvent::Status { id: id.to_string(), status, busy_ms: busy_ms as u64, exit_code });
 }
 
 /// 스크롤백 끝에서 최대 max 바이트를 UTF-8 문자 경계에서 잘라 낸다
@@ -607,6 +635,56 @@ fn osc_waiting_signal(payload: &str) -> bool {
     l.contains("approv") || l.contains("permission") || l.contains("허가")
 }
 
+/// OSC 133(셸 통합) 표식. 페이로드는 `133;A` · `133;B` · `133;C` · `133;D[;종료코드]` (뒤에 `;옵션` 이 붙을 수 있다)
+#[derive(Debug, PartialEq, Eq)]
+enum Osc133 {
+    PromptStart,
+    PromptEnd,
+    CommandStart,
+    CommandEnd(Option<i32>),
+}
+
+fn parse_osc133(payload: &str) -> Option<Osc133> {
+    let mut parts = payload.strip_prefix("133;")?.split(';');
+    match parts.next()? {
+        "A" => Some(Osc133::PromptStart),
+        "B" => Some(Osc133::PromptEnd),
+        "C" => Some(Osc133::CommandStart),
+        "D" => Some(Osc133::CommandEnd(parts.next().and_then(|c| c.trim().parse().ok()))),
+        _ => None,
+    }
+}
+
+/// 훅 없는 세션에서 명령이 끝났을 때의 즉시 판정 — DONE_MIN_MS 이상 돌았으면 완료, 아니면 유휴
+fn status_after_command_end(cmd_ms: u128) -> Status {
+    if cmd_ms >= DONE_MIN_MS {
+        Status::Done
+    } else {
+        Status::Idle
+    }
+}
+
+/// 상태 스레드의 한 세션 판정. 기존 decide_status 에 셸 통합(OSC 133)을 얹는다.
+/// - 훅 없는 세션이 133;D 를 받으면 5초 정적을 기다리지 않고 즉시 판정한다 (돌려주는 값의 둘째 칸 = 그 명령의 소요 ms).
+///   훅 세션은 기존대로 Stop 훅만 완료의 근거라 D 는 소비만 하고 버린다.
+/// - 명령 실행 중(C~D)에는 기존 정적 휴리스틱을 그대로 쓴다 — 훅 없는 에이전트(Codex 등)의 턴 완료 감지가 여기에 의존한다.
+fn next_status(m: &mut SessionMeta, quiet_ms: u128, busy_ms: u128, hook_fresh_done: bool) -> (Status, Option<u128>) {
+    let cmd_end = m.cmd_end.take();
+    match cmd_end {
+        Some((code, ms)) if !m.hook_seen && !m.waiting => {
+            m.at_prompt = true;
+            m.exit_code = code;
+            (status_after_command_end(ms), Some(ms))
+        }
+        // 프롬프트에서 입력을 기다리는 동안의 출력(프롬프트 재그리기·입력 에코)은 작업이 아니다 —
+        // 방금 낸 판정이 곧바로 진행 중으로 뒤집히지 않게 한다 (다음 133;C 가 풀어 준다)
+        _ if m.at_prompt && !m.hook_seen && !m.waiting && matches!(m.status, Status::Idle | Status::Done) => {
+            (m.status, None)
+        }
+        _ => (decide_status(m.status, m.waiting, quiet_ms, busy_ms, m.hook_seen, hook_fresh_done), None),
+    }
+}
+
 impl PtyManager {
     pub fn new() -> Self {
         PtyManager {
@@ -652,7 +730,7 @@ impl PtyManager {
                 if let Some(fresh_subs) = crate::hooks::read_subagents(&mut sub_sig) {
                     raw_subagents = fresh_subs;
                 }
-                let mut changed: Vec<(String, Status, u128)> = Vec::new();
+                let mut changed: Vec<(String, Status, u128, Option<i32>)> = Vec::new();
                 {
                     let mut map = plock(&metas);
                     let now = Instant::now();
@@ -691,30 +769,29 @@ impl PtyManager {
                         // 이미 소비한 Stop 신호로는 다시 완료가 되지 않는다 —
                         // 완료 후의 화면 재그리기가 같은 신호로 또 알림을 띄우는 것을 막는다.
                         let hook_fresh_done = m.hook_done && m.hook_done_ts > m.hook_done_used_ts;
-                        let new_status = decide_status(
-                            m.status,
-                            m.waiting,
+                        let (new_status, cmd_ms) = next_status(
+                            m,
                             quiet_ms,
                             now.duration_since(m.busy_since).as_millis(),
-                            m.hook_seen,
                             hook_fresh_done,
                         );
                         if new_status == Status::Done && hook_fresh_done {
                             m.hook_done_used_ts = m.hook_done_ts;
                         }
                         if new_status != m.status {
-                            let busy_ms = if new_status == Status::Done {
-                                now.duration_since(m.busy_since).as_millis()
-                            } else {
-                                0
+                            let busy_ms = match (new_status, cmd_ms) {
+                                (Status::Done, Some(ms)) => ms,
+                                (Status::Done, None) => now.duration_since(m.busy_since).as_millis(),
+                                _ => 0,
                             };
                             m.status = new_status;
-                            changed.push((m.id.clone(), m.status, busy_ms));
+                            let code = if cmd_ms.is_some() && new_status == Status::Done { m.exit_code } else { None };
+                            changed.push((m.id.clone(), m.status, busy_ms, code));
                         }
                     }
                 }
-                for (id, status, busy_ms) in changed {
-                    emit_status(&app, &events, &id, status, busy_ms);
+                for (id, status, busy_ms, code) in changed {
+                    emit_status(&app, &events, &id, status, busy_ms, code);
                 }
                 // 살아 있는 세션에 속한 서브 에이전트 스냅샷 — 변동이 있을 때만 화면에 브로드캐스트
                 let filtered_subs: HashMap<String, Vec<crate::hooks::SubagentInfo>> = {
@@ -764,6 +841,10 @@ impl PtyManager {
         claude_classic_renderer: bool,
         title: Option<String>,
         restore: Option<(String, u64)>,
+        // 재시작 복원 시 지난 화면(모드 리셋·구분선 포함) — 스크롤백 초기값
+        seed: Option<String>,
+        // true 면 zsh·bash 에 OSC 133 셸 통합을 주입 (스크립트가 없으면 조용히 주입 없이) — shell_integration.rs
+        shell_integration: bool,
     ) -> Result<SessionInfo, String> {
         let (id, created_at_ms) = restore.unwrap_or_else(|| (crate::store::new_id(), now_ms()));
         let shell = resolve_shell(shell_override)?;
@@ -779,10 +860,12 @@ impl PtyManager {
             .openpty(PtySize { rows: 30, cols: 100, pixel_width: 0, pixel_height: 0 })
             .map_err(|e| e.to_string())?;
 
-        let mut cmd = CommandBuilder::new(&shell.program);
-        for a in &shell.args {
-            cmd.arg(a);
-        }
+        let mut cmd = crate::shell_integration::command(
+            &shell.program,
+            &shell.args,
+            if shell_integration && !shell.msys_bash { crate::shell_integration::dir() } else { None },
+            std::env::var("ZDOTDIR").ok().as_deref(),
+        );
         if shell.msys_bash {
             // Git Bash 로그인 셸은 기본으로 홈으로 cd 한다 — 지정 cwd(프로젝트 폴더)를 유지시킨다
             cmd.env("CHERE_INVOKE", "1");
@@ -834,10 +917,17 @@ impl PtyManager {
             hook_done_ts: 0,
             hook_done_used_ts: 0,
             agent_cmd: None,
+            cmd_started: None,
+            cmd_end: None,
+            at_prompt: false,
+            exit_code: None,
         };
         let info = meta.info();
 
-        let chan = Arc::new(SessionChan::new());
+        let chan = Arc::new(match seed.as_deref() {
+            Some(s) if !s.is_empty() => SessionChan::seeded(s),
+            _ => SessionChan::new(),
+        });
         plock(&self.metas).insert(id.clone(), meta);
         plock(&self.ios).insert(
             id.clone(),
@@ -861,8 +951,9 @@ impl PtyManager {
                     Ok(n) => {
                         // OSC 알림 감지 (codex approval-requested 등) — 어느 PTY 출력인지
                         // 여기서 원천적으로 알므로 세션 매칭이 필요 없다
-                        let waiting_signal =
-                            osc.feed(&buf[..n]).iter().any(|p| osc_waiting_signal(p));
+                        let payloads = osc.feed(&buf[..n]);
+                        let waiting_signal = payloads.iter().any(|p| osc_waiting_signal(p));
+                        let marks: Vec<Osc133> = payloads.iter().filter_map(|p| parse_osc133(p)).collect();
                         {
                             let mut map = plock(&metas);
                             if let Some(m) = map.get_mut(&sid) {
@@ -877,6 +968,23 @@ impl PtyManager {
                                 m.last_output = now;
                                 if waiting_signal {
                                     m.waiting = true;
+                                }
+                                for mark in &marks {
+                                    match mark {
+                                        Osc133::CommandStart => {
+                                            m.cmd_started = Some(now);
+                                            m.cmd_end = None;
+                                            m.at_prompt = false;
+                                            m.exit_code = None;
+                                        }
+                                        // 앞선 C 가 없는 D(빈 Enter 등)는 무시
+                                        Osc133::CommandEnd(code) => {
+                                            if let Some(t) = m.cmd_started.take() {
+                                                m.cmd_end = Some((*code, now.duration_since(t).as_millis()));
+                                            }
+                                        }
+                                        Osc133::PromptStart | Osc133::PromptEnd => {}
+                                    }
                                 }
                             }
                         }
@@ -996,7 +1104,7 @@ impl PtyManager {
                 }
             }
             // 종료 통지 — 남은 출력을 모두 flush 한 뒤에 보낸다
-            emit_status(&app, &events, &sid, Status::Exited, 0);
+            emit_status(&app, &events, &sid, Status::Exited, 0, None);
             let _ = app.emit("ta:exit", serde_json::json!({ "sessionId": sid }));
             let _ = events.send(PtyEvent::Exited { id: sid.clone() });
         });
@@ -1097,6 +1205,25 @@ impl PtyManager {
             let _ = self.events.send(PtyEvent::Control { id: id.to_string(), holder: None, device_name: None, cols, rows });
         }
         crate::hooks::remove_state(id); // SessionEnd 훅이 못 지운 경우의 보강 정리
+        crate::screens::remove(id); // 닫은 탭의 화면 저장본
+    }
+
+    /// 화면 저장 대상 — 살아 있고 마지막 저장 이후 셸 출력이 늘어난 세션의 (id, 오프셋, 스크롤백 꼬리).
+    /// 시드만 있는 세션(복원 직후)은 건너뛴다 — 저장본을 시드로 덮어쓰면 구분선이 겹겹이 쌓인다.
+    pub fn screen_tails(&self, saved: &HashMap<String, u64>) -> Vec<(String, u64, Vec<u8>)> {
+        let live: Vec<String> = plock(&self.metas).values().filter(|m| !m.exited).map(|m| m.id.clone()).collect();
+        let mut out = Vec::new();
+        for id in live {
+            let Some(chan) = plock(&self.chans).get(&id).cloned() else { continue };
+            let g = plock(&chan.inner);
+            if g.total == g.seed_len || saved.get(&id) == Some(&g.total) {
+                continue;
+            }
+            // 여유분을 더 떠 둔다 — tail_for_save 가 잘림 여부를 길이로 판단하고 문자·줄 경계를 맞춘다
+            let start = g.scrollback.len().saturating_sub(crate::screens::TAIL_MAX + 4096);
+            out.push((id, g.total, g.scrollback[start..].to_vec()));
+        }
+        out
     }
 
     /// 웹뷰 복구용 스크롤백 스냅샷.
@@ -1109,9 +1236,9 @@ impl PtyManager {
             g.outstanding = 0;
             chan.cv.notify_all();
             let text = String::from_utf8_lossy(&g.scrollback).into_owned();
-            serde_json::json!({ "data": text, "off": g.total })
+            serde_json::json!({ "data": text, "off": g.total, "seed": g.seed_len })
         } else {
-            serde_json::json!({ "data": "", "off": 0 })
+            serde_json::json!({ "data": "", "off": 0, "seed": 0 })
         }
     }
 
@@ -1217,7 +1344,7 @@ impl PtyManager {
         if let Some(m) = map.get_mut(id) {
             if m.status == Status::Done {
                 m.status = Status::Idle;
-                emit_status(app, &self.events, id, Status::Idle, 0);
+                emit_status(app, &self.events, id, Status::Idle, 0, None);
             }
         }
     }
@@ -1421,6 +1548,194 @@ mod tests {
         );
     }
 
+    // ── 셸 통합 (OSC 133) ──
+
+    #[test]
+    fn osc133_payloads_parse() {
+        assert_eq!(parse_osc133("133;A"), Some(Osc133::PromptStart));
+        assert_eq!(parse_osc133("133;B"), Some(Osc133::PromptEnd));
+        assert_eq!(parse_osc133("133;C"), Some(Osc133::CommandStart));
+        assert_eq!(parse_osc133("133;D"), Some(Osc133::CommandEnd(None)));
+        assert_eq!(parse_osc133("133;D;0"), Some(Osc133::CommandEnd(Some(0))));
+        assert_eq!(parse_osc133("133;D;127"), Some(Osc133::CommandEnd(Some(127))));
+        assert_eq!(parse_osc133("133;D;130;aid=1"), Some(Osc133::CommandEnd(Some(130))));
+        assert_eq!(parse_osc133("133;C;cmdline=ls"), Some(Osc133::CommandStart));
+        assert_eq!(parse_osc133("133;D;x"), Some(Osc133::CommandEnd(None)), "숫자가 아니면 종료 코드 없음");
+        for no in ["133", "133;", "133;Z", "1337;File=x", "9;hello", "0;title", "133A", ""] {
+            assert_eq!(parse_osc133(no), None, "{no:?}");
+        }
+    }
+
+    #[test]
+    fn osc133_survives_scanner_chunk_split() {
+        let mut sc = OscScanner::new();
+        assert!(sc.feed(b"out\x1b]133;D;").is_empty());
+        let got = sc.feed(b"2\x07\x1b]133;A\x1b\\$ ");
+        assert_eq!(got, vec!["133;D;2".to_string(), "133;A".to_string()]);
+        assert_eq!(parse_osc133(&got[0]), Some(Osc133::CommandEnd(Some(2))));
+    }
+
+    fn meta_for_status() -> SessionMeta {
+        let now = Instant::now();
+        SessionMeta {
+            id: "s".into(),
+            project_id: None,
+            title: "S".into(),
+            cwd: "/".into(),
+            status: Status::Running,
+            last_output: now,
+            busy_since: now,
+            exited: false,
+            created_at_ms: 0,
+            waiting: false,
+            waiting_cleared_ms: 0,
+            hook_seen: false,
+            hook_done: false,
+            hook_done_ts: 0,
+            hook_done_used_ts: 0,
+            agent_cmd: None,
+            cmd_started: None,
+            cmd_end: None,
+            at_prompt: false,
+            exit_code: None,
+        }
+    }
+
+    #[test]
+    fn command_end_without_hook_decides_immediately() {
+        // 긴 명령: 5초 정적을 기다리지 않고 바로 완료 + 종료 코드
+        let mut m = meta_for_status();
+        m.cmd_end = Some((Some(1), DONE_MIN_MS));
+        assert_eq!(next_status(&mut m, 0, 4000, false), (Status::Done, Some(DONE_MIN_MS)));
+        assert_eq!((m.exit_code, m.at_prompt), (Some(1), true));
+        // 짧은 명령: 유휴
+        let mut m = meta_for_status();
+        m.cmd_end = Some((Some(0), DONE_MIN_MS - 1));
+        assert_eq!(next_status(&mut m, 0, 100, false).0, Status::Idle);
+        // 출력 없이 오래 돈 명령도 (Idle 에서) 완료로
+        let mut m = meta_for_status();
+        m.status = Status::Idle;
+        m.cmd_end = Some((Some(0), 10_000));
+        assert_eq!(next_status(&mut m, 60_000, 0, false).0, Status::Done);
+    }
+
+    #[test]
+    fn command_end_is_ignored_for_hook_sessions() {
+        let mut m = meta_for_status();
+        m.hook_seen = true;
+        m.cmd_end = Some((Some(0), 60_000));
+        // 기존 훅 규칙 그대로: Stop 신호 없이 출력이 막 있었으면 Running 유지
+        assert_eq!(next_status(&mut m, 100, 60_000, false), (Status::Running, None));
+        assert!(m.cmd_end.is_none(), "소비는 한다");
+        assert!(!m.at_prompt);
+        // 훅 세션의 완료는 Stop 훅 신호로만
+        let mut m = meta_for_status();
+        m.hook_seen = true;
+        assert_eq!(next_status(&mut m, 1000, 60_000, true).0, Status::Done);
+    }
+
+    #[test]
+    fn at_prompt_output_does_not_flip_status_back_to_running() {
+        let mut m = meta_for_status();
+        m.cmd_end = Some((Some(0), 5000));
+        assert_eq!(next_status(&mut m, 0, 5000, false).0, Status::Done);
+        m.status = Status::Done;
+        // 프롬프트 재그리기 직후(quiet 짧음): 기존 규칙이면 Running 으로 뒤집혔을 구간
+        assert_eq!(decide_status(Status::Done, false, 100, 5000, false, false), Status::Running);
+        assert_eq!(next_status(&mut m, 100, 5000, false), (Status::Done, None));
+        // 허가 대기는 그대로 우선
+        m.waiting = true;
+        assert_eq!(next_status(&mut m, 100, 5000, false).0, Status::Waiting);
+        m.waiting = false;
+        // 다음 명령이 시작되면(C) 기존 휴리스틱으로 복귀
+        m.at_prompt = false;
+        assert_eq!(next_status(&mut m, 100, 0, false).0, Status::Running);
+    }
+
+    #[test]
+    fn running_command_keeps_static_heuristic() {
+        // C~D 사이(at_prompt=false, cmd_end 없음)에는 기존 판정 그대로
+        for (cur, quiet, busy, hook) in [
+            (Status::Running, 100u128, 10_000u128, false),
+            (Status::Running, 4000, 10_000, false),
+            (Status::Running, 5000, 10_000, false),
+            (Status::Running, 5000, 1000, false),
+            (Status::Idle, 5000, 0, false),
+        ] {
+            let mut m = meta_for_status();
+            m.status = cur;
+            m.cmd_started = Some(Instant::now());
+            assert_eq!(next_status(&mut m, quiet, busy, false).0, decide_status(cur, false, quiet, busy, hook, false));
+        }
+    }
+
+    #[test]
+    fn session_info_reports_exit_code_only_when_done() {
+        let mut m = meta_for_status();
+        m.exit_code = Some(2);
+        m.status = Status::Done;
+        assert_eq!(m.info().exit_code, Some(2));
+        let v = serde_json::to_value(m.info()).unwrap();
+        assert_eq!(v["exitCode"], 2);
+        m.status = Status::Idle;
+        assert_eq!(m.info().exit_code, None);
+    }
+
+    // ── 화면 복원 seed ──
+
+    #[test]
+    fn seeded_chan_orders_seed_before_output_with_consistent_offsets() {
+        let seed = "old screen\r\n";
+        let chan = SessionChan::seeded(seed);
+        {
+            let g = plock(&chan.inner);
+            assert_eq!((g.total, g.seed_len, g.outstanding), (seed.len() as u64, seed.len() as u64, 0));
+            assert!(!g.paste_mode.on, "seed 는 PasteModeTracker 에 들어가지 않는다");
+        }
+        let mut sub = chan.remote_sub(1 << 20);
+        assert_eq!((sub.data.as_str(), sub.off), (seed, seed.len() as u64));
+        // 이후 출력은 seed 끝 오프셋에서 이어진다 (중복 제거 규칙 `off >= snap.off`)
+        let off = chan.append_emitted("$ ");
+        assert_eq!(off, seed.len() as u64);
+        let c = sub.rx.try_recv().unwrap();
+        assert_eq!((c.off, c.data.as_str()), (seed.len() as u64, "$ "));
+        // 웹뷰 스냅샷(getScrollback)도 같은 순서·오프셋이고, seed 길이를 알려 준다
+        let m = PtyManager::new();
+        plock(&m.chans).insert("s".into(), Arc::new(chan));
+        let snap = m.scrollback("s");
+        assert_eq!(snap["data"], "old screen\r\n$ ");
+        assert_eq!((snap["off"].as_u64(), snap["seed"].as_u64()), (Some(14), Some(seed.len() as u64)));
+    }
+
+    #[test]
+    fn seed_containing_bracketed_paste_does_not_leak_into_tracker() {
+        let chan = SessionChan::seeded("\x1b[?2004h prompt");
+        assert!(!chan.remote_sub(0).bracketed_paste);
+        chan.append_emitted("\x1b[?2004h");
+        assert!(chan.remote_sub(0).bracketed_paste);
+    }
+
+    #[test]
+    fn screen_tails_skip_seed_only_and_unchanged_sessions() {
+        let m = manager_with_session("s");
+        let now = Instant::now();
+        let mut meta = meta_for_status();
+        meta.id = "s".into();
+        meta.last_output = now;
+        plock(&m.metas).insert("s".into(), meta);
+        // chan 을 시드 채널로 교체
+        plock(&m.chans).insert("s".into(), Arc::new(SessionChan::seeded("seed\r\n")));
+        assert!(m.screen_tails(&HashMap::new()).is_empty(), "시드뿐이면 저장하지 않는다");
+        let chan = plock(&m.chans).get("s").cloned().unwrap();
+        chan.append_emitted("new\r\n");
+        let tails = m.screen_tails(&HashMap::new());
+        assert_eq!(tails.len(), 1);
+        assert_eq!(tails[0].1, 11);
+        assert!(String::from_utf8_lossy(&tails[0].2).ends_with("new\r\n"));
+        let saved: HashMap<String, u64> = [("s".to_string(), 11)].into();
+        assert!(m.screen_tails(&saved).is_empty(), "마지막 저장 이후 출력이 없으면 건너뛴다");
+    }
+
     // ── 원격 tap ──
 
     #[test]
@@ -1566,6 +1881,10 @@ mod tests {
                 hook_done_ts: 0,
                 hook_done_used_ts: 0,
                 agent_cmd: None,
+                cmd_started: None,
+                cmd_end: None,
+                at_prompt: false,
+                exit_code: None,
             },
         );
         // 에이전트 실행 줄은 기억하고, 다른 줄(↑ 재실행 등 추적 불가 포함)이 오면 지운다

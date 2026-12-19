@@ -239,10 +239,11 @@ Object.assign(App, {
       tile.root.classList.remove('s-idle', 's-running', 's-waiting', 's-done', 's-exited');
       tile.root.classList.add('s-' + s.status);
     }
+    tile.root.classList.toggle('failed', isFailedDone(s.status, s.exitCode));
     if (tile.root.classList.contains('active') !== (s.id === App.state.activeId)) {
       tile.root.classList.toggle('active', s.id === App.state.activeId);
     }
-    const text = dashboardTileStatusText(s.status, now, App._runStartedAt.get(s.id), App._lastChangeAt.get(s.id));
+    const text = dashboardTileStatusText(s.status, now, App._runStartedAt.get(s.id), App._lastChangeAt.get(s.id), s.exitCode);
     if (tile.metaEl.textContent !== text) tile.metaEl.textContent = text;
     if (tile.ctxEl) {
       const st = typeof App.contextStatsFor === 'function' ? App.contextStatsFor(s.id) : null;

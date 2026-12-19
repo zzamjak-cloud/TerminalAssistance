@@ -228,6 +228,8 @@ const EN: &[(&str, &str)] = &[
         "Tailscale not connected — sign in to Tailscale on this computer and it will retry automatically",
     ),
     ("{label} — 작업 완료", "{label} — task done"),
+    ("{label} — 실패 (종료 코드 {code})", "{label} — failed (exit code {code})"),
+    ("── 이전 화면 (복원됨) ──", "── previous screen (restored) ──"),
     ("{label} — 허가 대기 중", "{label} — waiting for permission"),
     ("푸시 전송 실패: {e}", "Failed to send push: {e}"),
     (
@@ -257,6 +259,13 @@ const EN: &[(&str, &str)] = &[
     ("워크트리 경로를 입력하세요", "Enter a worktree path"),
     ("이미 존재하는 경로입니다: {path}", "Path already exists: {path}"),
     ("상위 폴더가 없습니다: {dir}", "Parent folder does not exist: {dir}"),
+    // 변경 검토
+    ("경로가 올바르지 않습니다", "Invalid path"),
+    ("기준 브랜치를 찾지 못했습니다", "Base branch not found"),
+    ("알 수 없는 비교 범위입니다", "Unknown diff scope"),
+    ("커밋 메시지를 입력하세요", "Enter a commit message"),
+    ("커밋할 파일을 선택하세요", "Select files to commit"),
+    ("브랜치에서만 push 할 수 있습니다", "Can only push from a branch"),
 ];
 
 #[cfg(test)]

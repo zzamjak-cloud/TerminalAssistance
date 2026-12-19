@@ -479,8 +479,8 @@ enum ClientMsg {
 /// 세션 이벤트 → 클라이언트 메시지
 fn event_json(ev: &PtyEvent) -> serde_json::Value {
     match ev {
-        PtyEvent::Status { id, status, busy_ms } => {
-            json!({ "t": "status", "id": id, "status": status, "busyMs": busy_ms })
+        PtyEvent::Status { id, status, busy_ms, exit_code } => {
+            json!({ "t": "status", "id": id, "status": status, "busyMs": busy_ms, "exitCode": exit_code })
         }
         PtyEvent::Created(info) => json!({ "t": "created", "session": info }),
         PtyEvent::Exited { id } => json!({ "t": "exited", "id": id }),
@@ -789,6 +789,7 @@ mod tests {
             control_device_name: None,
             cols: 80,
             rows: 24,
+            exit_code: None,
         }
     }
 
@@ -1357,7 +1358,7 @@ mod tests {
 
         backend
             .events
-            .send(PtyEvent::Status { id: "s1".into(), status: crate::pty::Status::Done, busy_ms: 42 })
+            .send(PtyEvent::Status { id: "s1".into(), status: crate::pty::Status::Done, busy_ms: 42, exit_code: None })
             .unwrap();
         let st = next_json(&mut ws).await;
         assert_eq!((st["status"].as_str(), st["busyMs"].as_u64()), (Some("done"), Some(42)));

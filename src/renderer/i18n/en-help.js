@@ -34,6 +34,8 @@ Object.assign((window.I18N_DICT = window.I18N_DICT || { en: {} }).en, {
   '세션 이름 바꾸기 (Enter 저장 · Esc 취소)': 'Rename the session (Enter to save, Esc to cancel)',
   '프로젝트 행의 브랜치 아이콘': 'Branch icon on a project row',
   '워크트리 만들기 — 다른 브랜치를 형제 폴더로 펼쳐 별도 세션에서 동시에 작업한다 (git 저장소에만 표시)': 'Create a worktree: check out another branch into a sibling folder and work on it in a separate session at the same time (shown for git repositories only)',
+  '프로젝트 행의 검토 아이콘': 'Review icon on a project row',
+  '변경 검토 — 작업 중 변경과 기준 브랜치 대비 커밋분을 diff 로 훑고, 고른 파일만 커밋·push 한 뒤 GitHub PR 작성 페이지를 연다 (git 저장소에만 표시)': 'Review changes: scan working changes and commits against the base branch as a diff, commit only the files you pick, push, then open the GitHub PR page (shown for git repositories only)',
   '워크트리 행의 ✕': '✕ on a worktree row',
   '워크트리 제거 — 세션이 열려 있거나 커밋·push 하지 않은 변경이 있으면 먼저 알리고 확인을 받는다': 'Remove the worktree. If a session is open or there are uncommitted or unpushed changes, you are warned and asked to confirm first',
   '상단바 🟡 배지 클릭': 'Click the 🟡 badge in the top bar',
@@ -46,7 +48,9 @@ Object.assign((window.I18N_DICT = window.I18N_DICT || { en: {} }).en, {
   '대시보드 정렬': 'Dashboard sorting',
   '상태(허가 대기·완료가 앞) / 프로젝트 / 최근 활동 중에서 고른다. 선택은 기억된다': 'Choose from status (awaiting permission and done first), project, or recent activity. Your choice is remembered',
   '재시작 후 `복원됨` 표시': '`Restored` label after restart',
-  '지난 실행에서 열려 있던 세션이 같은 경로·분할 배치로 다시 열린 것. 화면 내용은 복원하지 않는다': 'A session that was open last run, reopened with the same path and split layout. Screen contents are not restored',
+  '지난 실행에서 열려 있던 세션이 같은 경로·분할 배치로 다시 열린 것. 지난 화면 내용도 함께 되살아나며, 구분선 아래부터가 새 셸이다 (설정에서 끌 수 있다)': 'A session that was open last run, reopened with the same path and split layout. Its previous screen comes back too, and everything below the divider line is the new shell (can be turned off in Settings)',
+  '완료 상태의 `실패` 표시': '`Failed` label on a finished session',
+  '셸 통합이 켜진 zsh·bash 에서 명령이 0 이 아닌 종료 코드로 끝나면 완료 대신 실패(붉은색)로 표시하고 알림에 종료 코드를 적는다. 명령이 끝나는 즉시 판정한다': 'In zsh and bash with shell integration on, a command that ends with a non-zero exit code is shown as Failed (red) instead of Done, and the notification includes the exit code. It is decided the moment the command ends',
   '터미널 위 `이어서 하기` 배너': '`Continue` banner above the terminal',
   '그 경로의 최근 Claude/Codex 기록을 그 세션에서 --resume 으로 이어간다 (입력을 시작하면 사라짐)': 'Resumes the latest Claude/Codex history for that path in this session with --resume (disappears once you start typing)',
 
@@ -67,6 +71,7 @@ Object.assign((window.I18N_DICT = window.I18N_DICT || { en: {} }).en, {
   '창에 이미지·파일을 떨어뜨리면 경로가 입력창에 삽입된다': 'Drop an image or file onto the window to insert its path into the prompt box',
 
   // 터미널 표시·검색
+  '이전 / 다음 프롬프트로 스크롤 (셸 통합이 켜진 zsh·bash 에서. 전체 화면 앱 실행 중에는 키가 앱으로 그대로 전달된다)': 'Scroll to the previous / next prompt (zsh and bash with shell integration on; while a full-screen app is running the keys go to the app unchanged)',
   '터미널 화면 강제 재그리기 — 글자가 뭉개져 보일 때 쓴다 (GPU 글리프 캐시를 버리고 다시 그린다)': 'Force a terminal redraw. Use it when text looks garbled (discards the GPU glyph cache and redraws)',
   '터미널 검색창 열기': 'Open the terminal search box',
   '다음 / 이전 검색 결과로 이동': 'Go to the next / previous match',

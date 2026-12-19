@@ -110,15 +110,16 @@ const App = {
       TerminalView.feed(p);
       App.noteOutput(p.sessionId); // 자동 이어하기가 셸 프롬프트를 기다리는 근거
     });
-    ta.onStatus(({ sessionId, status, busyMs }) => {
+    ta.onStatus(({ sessionId, status, busyMs, exitCode }) => {
       const s = App.state.sessions.find((x) => x.id === sessionId);
       if (!s) return;
       const prevStatus = s.status;
       s.status = status;
+      s.exitCode = typeof exitCode === 'number' ? exitCode : null; // 셸 통합이 알려 준 종료 코드 (완료 표시용)
       // 예약 큐의 전달 확인 1순위 근거 — 보낸 프롬프트로 실제 턴이 시작됐다는 뜻이다
       if (status === 'running') PromptQueue.onSessionRunning(sessionId);
       if (status === 'done') {
-        App.onDone(s, busyMs);
+        App.onDone(s, busyMs, s.exitCode);
         // 반복 done 이벤트가 다음 예약까지 소진하지 않도록 실제 실행 완료 전이만 처리한다.
         if (prevStatus === 'running') App.handleQueuedDone(sessionId);
       } else if (status === 'idle' && prevStatus === 'running' && App.queueHeadFromAgent(sessionId)) {
@@ -227,7 +228,7 @@ const App = {
     await Promise.all(restoring.map(async (s) => {
       try {
         const snap = await ta.getScrollback(s.id);
-        if (snap && snap.data) App.noteOutput(s.id);
+        if (snap && snap.data && snap.off > (snap.seed || 0)) App.noteOutput(s.id); // 복원 시드만 있는 세션은 셸 출력 전
         TerminalView.restore(s.id, snap);
       } catch (_) {
         TerminalView.restore(s.id, null); // 스냅샷 실패해도 라이브 출력은 살린다
@@ -896,7 +897,7 @@ const App = {
     if (!s) { el.textContent = tr('세션 없음'); el.title = ''; return; }
     el.textContent = '';
     el.title = s.cwd; // 경로는 표시 대신 호버 툴팁으로
-    el.appendChild(statusTag(s.status));
+    el.appendChild(statusTag(s.status, s.exitCode));
     const t = document.createElement('span');
     t.textContent = App.sessionLabel(s);
     el.appendChild(t);
@@ -1092,7 +1093,7 @@ const App = {
   _lastNotifyAt: new Map(), // sessionId → 마지막 완료 알림 시각
 
   // 작업 완료: 확인 추적 시작 + 보고 있지 않은 세션이면 데스크톱 알림
-  onDone(s, busyMs) {
+  onDone(s, busyMs, exitCode) {
     App.clearDoneTimers(s.id);
     App.doneTimers.set(s.id, {
       view: null,
@@ -1105,7 +1106,12 @@ const App = {
     if (!watching && App.state.settings.notifyOnDone && now - last >= App.NOTIFY_GAP_MS) {
       App._lastNotifyAt.set(s.id, now);
       const secs = Math.round((busyMs || 0) / 1000);
-      void ta.notify(tr('작업 완료 — {label}', { label: App.sessionLabel(s) }), tr('{n}초 동안 실행되던 작업이 끝났습니다.', { n: secs }), s.id)
+      const failed = isFailedDone('done', exitCode);
+      const title = failed ? tr('작업 실패 — {label}', { label: App.sessionLabel(s) }) : tr('작업 완료 — {label}', { label: App.sessionLabel(s) });
+      const body = failed
+        ? tr('{n}초 동안 실행되던 작업이 실패 (종료 코드 {code}) 로 끝났습니다.', { n: secs, code: exitCode })
+        : tr('{n}초 동안 실행되던 작업이 끝났습니다.', { n: secs });
+      void ta.notify(title, body, s.id)
         .catch((error) => console.warn('완료 알림 전송 실패:', error));
     }
   },

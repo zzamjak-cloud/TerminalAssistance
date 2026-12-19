@@ -513,7 +513,7 @@ Object.assign(App, {
       label.title = [App.sessionLabel(sess), branch && '⎇ ' + branch, sess.cwd].filter(Boolean).join('\n');
       label.title += '\n' + tr('(제목 바를 끌어 패널 위치 변경)');
       label.addEventListener('mousedown', (e) => App.startPaneDrag(i, e));
-      label.appendChild(statusTag(sess.status));
+      label.appendChild(statusTag(sess.status, sess.exitCode));
       // 프로젝트 색은 이름 앞 막대에만 — 제목 글자까지 칠하면 상태색과 섞여 읽힌다
       const projBar = document.createElement('span');
       projBar.className = 'project-bar';
@@ -614,7 +614,7 @@ Object.assign(App, {
         active: sess.id === activeSid
       });
       item.dataset.sid = sess.id;
-      item.prepend(statusTag(sess.status));
+      item.prepend(statusTag(sess.status, sess.exitCode));
       if (group) group.rows.push({ el: item, fields: [App.sessionLabel(sess), sess.cwd] });
     };
 
@@ -962,7 +962,7 @@ Object.assign(App, {
           if (proj && proj.color) name.style.color = Theme.adjustText(proj.color);
           btn.dataset.sid = sess.id; // 상태 전이 시 태그만 교체하기 위한 좌표
           btn.appendChild(name);
-          btn.appendChild(statusTag(sess.status));
+          btn.appendChild(statusTag(sess.status, sess.exitCode));
           btn.onclick = ((paneIdx, sid) => () => App.assignPaneSession(paneIdx, sid))(i, sess.id);
           list.appendChild(btn);
           rows.push({ el: btn, fields: [App.sessionLabel(sess), sess.cwd, proj ? proj.name : '', proj ? proj.path : ''] });
@@ -1031,7 +1031,7 @@ Object.assign(App, {
   refreshPickerStatus(s) {
     document.querySelectorAll(
       `.pane-pick-item[data-sid="${s.id}"] .status-tag, .pane-preset-label[data-sid="${s.id}"] .status-tag, .pane-session-item[data-sid="${s.id}"] .status-tag`
-    ).forEach((tag) => tag.replaceWith(statusTag(s.status)));
+    ).forEach((tag) => tag.replaceWith(statusTag(s.status, s.exitCode)));
     // 허가 대기 진입·이탈은 헤더 행동 버튼과 패널 테두리가 바뀌므로 헤더를 다시 그린다
     const label = document.querySelector(`.pane-preset-label[data-sid="${s.id}"]`);
     const pane = label && label.closest('.term-pane');

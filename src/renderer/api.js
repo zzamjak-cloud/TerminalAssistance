@@ -30,6 +30,12 @@
     worktreeCheck: (root, path) => invoke('worktree_check', { root, path }),
     worktreeRemove: (root, path, force) => invoke('worktree_remove', { root, path, force: !!force }),
 
+    // ── 변경 검토 ──
+    reviewStatus: (cwd) => invoke('review_status', { cwd }),
+    reviewDiff: (cwd, path, scope) => invoke('review_diff', { cwd, path, scope }),
+    reviewCommit: (cwd, message, paths) => invoke('review_commit', { cwd, message, paths }),
+    reviewPush: (cwd) => invoke('review_push', { cwd }),
+
     reorderProjects: (ids) => invoke('reorder_projects', { ids }),
     pickFolder: () => invoke('pick_folder'),
 
@@ -66,6 +72,8 @@
       letterSpacing: patch.letterSpacing ?? null,
       minContrast: patch.minContrast ?? null,
       claudeClassicRenderer: patch.claudeClassicRenderer ?? null,
+      restoreScreen: patch.restoreScreen ?? null,
+      shellIntegration: patch.shellIntegration ?? null,
       killBackgroundOnClose: patch.killBackgroundOnClose ?? null,
       keepRunningOnClose: patch.keepRunningOnClose ?? null,
       agentControl: patch.agentControl ?? null,

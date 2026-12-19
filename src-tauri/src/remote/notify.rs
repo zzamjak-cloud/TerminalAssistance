@@ -36,8 +36,12 @@ impl Limiter {
 }
 
 /// 보낼 알림 (제목·본문·ntfy 우선순위·태그). 대상 상태가 아니거나 꺼져 있으면 None
-pub fn message(cfg: &PushConfig, label: &str, status: Status) -> Option<(String, &'static str, &'static str)> {
+pub fn message(cfg: &PushConfig, label: &str, status: Status, exit_code: Option<i32>) -> Option<(String, &'static str, &'static str)> {
     match status {
+        Status::Done if cfg.on_done && exit_code.is_some_and(|c| c != 0) => {
+            let code = exit_code.unwrap_or_default();
+            Some((trf("{label} — 실패 (종료 코드 {code})", &[("label", &label), ("code", &code)]), "default", "x"))
+        }
         Status::Done if cfg.on_done => Some((trf("{label} — 작업 완료", &[("label", &label)]), "default", "white_check_mark")),
         Status::Waiting if cfg.on_waiting => Some((trf("{label} — 허가 대기 중", &[("label", &label)]), "high", "warning")),
         _ => None,
@@ -100,8 +104,8 @@ pub fn spawn_watcher(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut limiter = Limiter::default();
         loop {
-            let (id, status) = match rx.recv().await {
-                Ok(PtyEvent::Status { id, status, .. }) => (id, status),
+            let (id, status, exit_code) = match rx.recv().await {
+                Ok(PtyEvent::Status { id, status, exit_code, .. }) => (id, status, exit_code),
                 Ok(PtyEvent::Exited { id }) => {
                     limiter.forget(&id);
                     continue;
@@ -117,7 +121,7 @@ pub fn spawn_watcher(app: AppHandle) {
                 continue;
             }
             let Some(label) = session_label(&app, &id, cfg.include_project) else { continue };
-            let Some((body, priority, tags)) = message(&cfg, &label, status) else { continue };
+            let Some((body, priority, tags)) = message(&cfg, &label, status, exit_code) else { continue };
             if !limiter.allow(&id, Instant::now()) {
                 continue;
             }
@@ -151,14 +155,16 @@ mod tests {
     #[test]
     fn message_only_for_done_and_waiting_and_respects_flags() {
         let mut cfg = PushConfig::default();
-        let (body, prio, _) = message(&cfg, "proj — S1", Status::Done).unwrap();
+        let (body, prio, _) = message(&cfg, "proj — S1", Status::Done, None).unwrap();
         assert_eq!(body, "proj — S1 — 작업 완료");
         assert_eq!(prio, "default");
-        assert_eq!(message(&cfg, "x", Status::Waiting).unwrap().1, "high");
-        assert!(message(&cfg, "x", Status::Running).is_none());
-        assert!(message(&cfg, "x", Status::Idle).is_none());
+        assert_eq!(message(&cfg, "x", Status::Waiting, None).unwrap().1, "high");
+        assert_eq!(message(&cfg, "x", Status::Done, Some(0)).unwrap().0, "x — 작업 완료");
+        assert_eq!(message(&cfg, "x", Status::Done, Some(2)).unwrap().0, "x — 실패 (종료 코드 2)");
+        assert!(message(&cfg, "x", Status::Running, None).is_none());
+        assert!(message(&cfg, "x", Status::Idle, None).is_none());
         cfg.on_done = false;
-        assert!(message(&cfg, "x", Status::Done).is_none());
+        assert!(message(&cfg, "x", Status::Done, None).is_none());
     }
 
     #[test]

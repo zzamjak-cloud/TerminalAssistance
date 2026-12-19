@@ -1,9 +1,18 @@
 // 사이드바: 프로젝트 목록(폴딩·포인터 드래그 정렬) + 프로젝트별 세션 목록 + 상태 시각화
 // 세션 상태를 한글 태그로 표시 (원형 점보다 직관적)
-function statusTag(status) {
+// 명령이 0 이 아닌 종료 코드로 끝난 완료 상태인가 (셸 통합이 종료 코드를 알려 준 세션만 해당)
+function isFailedDone(status, exitCode) {
+  return status === 'done' && typeof exitCode === 'number' && exitCode !== 0;
+}
+
+function statusTag(status, exitCode) {
   const t = document.createElement('span');
-  t.className = 'status-tag ' + status;
-  t.textContent = { idle: tr('대기중'), running: tr('진행중'), waiting: tr('허가 대기'), done: tr('완료'), exited: tr('종료됨') }[status] || status;
+  const failed = isFailedDone(status, exitCode);
+  t.className = 'status-tag ' + status + (failed ? ' failed' : '');
+  t.textContent = failed
+    ? tr('실패')
+    : { idle: tr('대기중'), running: tr('진행중'), waiting: tr('허가 대기'), done: tr('완료'), exited: tr('종료됨') }[status] || status;
+  if (failed) t.title = tr('종료 코드 {code}', { code: exitCode });
   return t;
 }
 
@@ -186,7 +195,7 @@ function updateSessionStatus(s) {
   row.dataset.status = s.status;
   row.className = sessionRowClass(s, App.state.activeId);
   const tag = row.querySelector('.status-tag');
-  if (tag) tag.replaceWith(statusTag(s.status));
+  if (tag) tag.replaceWith(statusTag(s.status, s.exitCode));
 }
 
 // 폴딩 표시 겸 프로젝트 색 표시 — 한 자리에 둔다. 펼침 = 프로젝트 색 ❯(90도),
@@ -381,7 +390,7 @@ function renderSidebar() {
       const r = document.createElement('span');
       r.className = 'restored-tag';
       r.textContent = tr('복원됨');
-      r.title = tr('재시작 전 열려 있던 세션 — 셸만 다시 열렸고 화면 내용은 복원하지 않습니다');
+      r.title = tr('재시작 전 열려 있던 세션 — 셸이 다시 열렸습니다. 지난 화면은 구분선 위에 복원됩니다 (설정에서 끌 수 있음)');
       row.appendChild(r);
     }
     // 캐시된 컨텍스트 점유율 미니 칩 (사이드바 공간은 최소로 유지)
@@ -400,7 +409,7 @@ function renderSidebar() {
       cb.title = tips.join(' · ');
       row.appendChild(cb);
     }
-    row.appendChild(statusTag(s.status));
+    row.appendChild(statusTag(s.status, s.exitCode));
     // 닫기 버튼: 첫 클릭 = "삭제 확인" 표시(재클릭 시 실제 닫기) — 실수 방지
     const x = document.createElement('button');
     const armed = ArmedConfirm.isArmed(['session-close', s.id]);
@@ -470,7 +479,7 @@ function renderSidebar() {
       mini.className = 'mini-dots';
       for (const s of orphans.slice(0, 5)) {
         const md = document.createElement('span');
-        md.className = 'mini-dot ' + s.status;
+        md.className = 'mini-dot ' + s.status + (isFailedDone(s.status, s.exitCode) ? ' failed' : '');
         mini.appendChild(md);
       }
       row.appendChild(mini);
@@ -571,7 +580,7 @@ function renderSidebar() {
       mini.className = 'mini-dots';
       for (const s of mySessions.slice(0, 5)) {
         const md = document.createElement('span');
-        md.className = 'mini-dot ' + s.status;
+        md.className = 'mini-dot ' + s.status + (isFailedDone(s.status, s.exitCode) ? ' failed' : '');
         mini.appendChild(md);
       }
       row.appendChild(mini);
@@ -588,6 +597,14 @@ function renderSidebar() {
       wtBtn.title = tr('워크트리 만들기 — 다른 브랜치를 별도 폴더로 열기');
       wtBtn.onclick = (e) => { e.stopPropagation(); App.showWorktreeModal(p); };
       actions.appendChild(wtBtn);
+    }
+    if (App.isGitRepo(p)) {
+      const rvBtn = document.createElement('button');
+      rvBtn.className = 'icon-btn';
+      rvBtn.innerHTML = reviewIconSvg(13);
+      rvBtn.title = tr('변경 검토 — 변경을 diff 로 확인하고 커밋·push');
+      rvBtn.onclick = (e) => { e.stopPropagation(); App.showReviewModal(p); };
+      actions.appendChild(rvBtn);
     }
     const addBtn = document.createElement('button');
     addBtn.textContent = '＋';

@@ -21,12 +21,15 @@ mod notify_macos;
 mod orphans;
 mod plans;
 mod pty;
+mod screens;
+mod shell_integration;
 mod remote;
 mod resume;
 mod store;
 mod tray;
 mod util;
 mod worktree;
+mod review;
 
 use crate::i18n::{tr, trf};
 use pty::PtyManager;
@@ -412,6 +415,8 @@ fn update_settings(
     context_warn_claude_k: Option<u32>,
     context_warn_codex_pct: Option<u32>,
     agent_control: Option<bool>,
+    restore_screen: Option<bool>,
+    shell_integration: Option<bool>,
 ) -> Result<store::Settings, String> {
     let mut s = plock(&store);
     if let Some(v) = font_size {
@@ -459,6 +464,12 @@ fn update_settings(
     if let Some(v) = agent_control {
         s.data.settings.agent_control = v;
     }
+    if let Some(v) = restore_screen {
+        s.data.settings.restore_screen = v;
+    }
+    if let Some(v) = shell_integration {
+        s.data.settings.shell_integration = v;
+    }
     s.save()?;
     let out = s.data.settings.clone();
     drop(s);
@@ -466,12 +477,15 @@ fn update_settings(
     if agent_control.is_some() {
         agent_api::set_enabled(&app, out.agent_control);
     }
+    if restore_screen.is_some() {
+        screens::set_enabled(out.restore_screen);
+    }
     Ok(out)
 }
 
 // ── 세션 ──
 // ── 세션 배치 영속화 (재시작 복원용) ──
-// 살아 있는 세션 목록만 스냅샷해 설정에 남긴다. 화면 내용은 저장하지 않는다.
+// 살아 있는 세션 목록만 스냅샷해 설정에 남긴다. 화면 내용은 별도 파일로 저장한다 (screens.rs).
 // 호출 지점은 세션 생성·종료·이름변경 세 곳뿐이라 상시 부하가 없다.
 // 목록 스냅샷~저장을 직렬화 — 동시 호출(데스크톱·원격)에서 늦게 찍은 낡은 목록이 최신을 덮지 않게
 static LAYOUT_LOCK: Mutex<()> = Mutex::new(());
@@ -523,12 +537,13 @@ fn restore_sessions(
     if !ptys.list().is_empty() {
         return json!({ "restored": [], "skipped": [], "alreadyRunning": true });
     }
-    let (saved, shell, classic, project_ids) = {
+    let (saved, shell, classic, integration, project_ids) = {
         let s = plock(&store);
         (
             s.data.session_layout.clone(),
             s.data.settings.shell.clone(),
             s.data.settings.claude_classic_renderer,
+            s.data.settings.shell_integration,
             s.data
                 .projects
                 .iter()
@@ -556,6 +571,8 @@ fn restore_sessions(
             classic,
             Some(item.title.clone()),
             Some((item.id.clone(), item.created_at_ms)),
+            screens::load_seed(&item.id, tr("── 이전 화면 (복원됨) ──")),
+            integration,
         ) {
             Ok(info) => restored.push(info),
             Err(e) => {
@@ -567,6 +584,7 @@ fn restore_sessions(
     save_session_layout(&store, &ptys);
     let keep: std::collections::HashSet<String> = restored.iter().map(|r| r.id.clone()).collect();
     hooks::prune_last_sessions(&keep);
+    screens::prune(&keep); // 되살리지 못한 세션의 화면 저장본
     json!({ "restored": restored, "skipped": skipped, "alreadyRunning": false })
 }
 
@@ -595,12 +613,17 @@ fn create_session_inner(
             return Err(trf("세션이 너무 많습니다 (최대 {max}개)", &[("max", &max)]));
         }
     }
-    let (cwd, shell, classic) = {
+    let (cwd, shell, classic, integration) = {
         let s = plock(&store);
         let proj = project_id
             .as_ref()
             .and_then(|pid| s.data.projects.iter().find(|p| &p.id == pid));
-        (proj.map(|p| p.path.clone()), s.data.settings.shell.clone(), s.data.settings.claude_classic_renderer)
+        (
+            proj.map(|p| p.path.clone()),
+            s.data.settings.shell.clone(),
+            s.data.settings.claude_classic_renderer,
+            s.data.settings.shell_integration,
+        )
     };
     // 세션 제목: 같은 그룹(프로젝트 또는 홈) 안의 순번 — S1, S2…
     // 프로젝트명 중복 표기를 없애고 '프로젝트명 — S2' 형태로 식별 가능하게 한다 (표기는 프론트)
@@ -616,7 +639,7 @@ fn create_session_inner(
         .max()
         .unwrap_or(0)
         + 1;
-    let info = ptys.create(app.clone(), project_id, cwd, &shell, classic, Some(format!("S{}", n)), None)?;
+    let info = ptys.create(app.clone(), project_id, cwd, &shell, classic, Some(format!("S{}", n)), None, None, integration)?;
     if remote_max.is_some() {
         // 레이아웃 저장(디스크 I/O)보다 먼저 — 데스크톱 탭이 늦게 붙지 않게
         let _ = app.emit("ta:session-created", &info);
@@ -872,6 +895,8 @@ async fn prepare_and_install(
         None => download_bytes(app, &update).await?,
     };
     save_session_layout(store, ptys);
+    // 재시작 경로가 RunEvent::Exit 를 거치지 못하는 경우(Windows 설치는 프로세스를 바로 끝낸다)를 위해 먼저 저장
+    screens::save_all(app);
     // 판별이 늦어져도 설치를 붙잡지 않는다 — 상한을 넘기면 이어하기 없이 설치한다
     let entries = tokio::time::timeout(
         std::time::Duration::from_secs(5),
@@ -1403,6 +1428,12 @@ fn main() {
             let config_dir = app.path().app_config_dir()?;
             app.manage(Mutex::new(Store::load(config_dir)));
             crash::init(app.handle(), app.path().app_data_dir()?);
+            screens::init(
+                app.handle(),
+                app.path().app_data_dir()?,
+                plock(&app.state::<Mutex<Store>>()).data.settings.restore_screen,
+            );
+            shell_integration::init(&app.path().app_data_dir()?); // 세션 복원보다 먼저 — 되살린 세션도 주입 대상
             let ptys = app.state::<PtyManager>();
             ptys.start_status_thread(app.handle().clone());
             let title = versioned_title(app.handle());
@@ -1510,6 +1541,10 @@ fn main() {
             worktree::worktree_add,
             worktree::worktree_check,
             worktree::worktree_remove,
+            review::review_status,
+            review::review_diff,
+            review::review_commit,
+            review::review_push,
             codex::list_codex_sessions,
             codex::codex_session_messages,
             codex::codex_usage,
@@ -1545,6 +1580,7 @@ fn main() {
         .run(|_app, _event| {
             // 우리가 건 tailscale serve 매핑을 남기지 않는다 (best-effort)
             if let tauri::RunEvent::Exit = _event {
+                screens::save_all(_app); // 셸이 아직 살아 있는 지금 — 백그라운드 정리보다 먼저
                 crash::clear_marker(); // 정상 종료 — 다음 실행이 비정상 종료로 보지 않게
                 remote::shutdown(_app);
                 // 셸은 프로세스가 끝나며 SIGHUP 으로 죽지만 nohup·setsid 로 띄운 서버는 남는다 —

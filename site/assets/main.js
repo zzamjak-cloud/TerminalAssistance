@@ -77,7 +77,7 @@
     'f4.tag': 'Split view',
     'f4.title': 'Several sessions side by side',
     'f4.p': 'Lay sessions out in split panels and watch several agents at once. When you relaunch the app, your open sessions come back with the same paths, names, and split layout.',
-    'f4.li1': 'Screen contents are not restored, but if there is a recent Claude/Codex/Antigravity/opencode history for that path, a “Resume” banner runs --resume in one click.',
+    'f4.li1': 'The previous screen contents come back too, below a divider (can be turned off in Settings), and if there is a recent Claude/Codex/Antigravity/opencode history for that path, a “Resume” banner runs --resume in one click.',
     'f4.alt': 'Split view with three sessions side by side',
 
     'f5.tag': 'Usage gauges',

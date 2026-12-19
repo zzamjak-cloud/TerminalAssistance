@@ -1471,6 +1471,12 @@ const TerminalView = {
       if (ev.type !== 'keydown') return true;
       const mod = ev.metaKey || ev.ctrlKey;
       if (App.handleAppShortcut(ev, { fromTerminal: true })) return false;
+      // Cmd/Ctrl+↑/↓: 이전/다음 프롬프트로 이동 (셸 통합 표식이 있고 전체 화면 앱이 아닐 때만)
+      if (mod && !ev.altKey && !ev.shiftKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')
+          && this.jumpToPrompt(session.id, ev.key === 'ArrowUp' ? -1 : 1)) {
+        ev.preventDefault();
+        return false;
+      }
       // ── 맥북(Home/End 키 없음) 텍스트 이동 — macOS 에디터 관행을 터미널 시퀀스로 재현 ──
       // Cmd+←/→ = 줄 시작/끝(Home/End 키와 동일 시퀀스), Option+←/→ = 단어 이동(ESC b/f),
       // Cmd+⌫ = 줄 시작까지 삭제(^U), Option+⌫ = 단어 삭제(^W)
@@ -1564,8 +1570,29 @@ const TerminalView = {
       return true;
     });
 
+    // 셸 통합(OSC 133;A = 프롬프트 시작)마다 그 줄에 마커를 남겨 이전/다음 프롬프트 이동에 쓴다.
+    // 마커는 스크롤백에서 밀려나면 스스로 폐기되므로 쓸 때 걸러낸다
+    const promptMarkers = [];
+    let oscDisposable = null;
+    try {
+      oscDisposable = term.parser.registerOscHandler(133, (data) => {
+        if (data === 'A' || data.startsWith('A;')) {
+          const m = term.registerMarker(0);
+          if (m) {
+            promptMarkers.push(m);
+            if (promptMarkers.length > 1000) {
+              promptMarkers.splice(0, promptMarkers.length, ...promptMarkers.filter((x) => !x.isDisposed));
+            }
+          }
+        }
+        return true;
+      });
+    } catch (_) { /* 마커를 못 써도 터미널은 정상 동작 */ }
+
     const view = {
       term, fit, holder,
+      promptMarkers,
+      oscDisposable,
       webgl: null,
       webglFailures: 0,   // 컨텍스트 소실 연속 횟수 — 상한을 넘으면 DOM 렌더러로 고정
       webglLossAt: 0,     // 마지막 컨텍스트 소실 시각 (연속 판정용)
@@ -1608,6 +1635,32 @@ const TerminalView = {
       view.selectionDisposable = term.onSelectionChange(rememberSelectionChange);
     }
     return term;
+  },
+
+  // 프롬프트 줄 목록(오름차순)에서 현재 화면 맨 위(viewportY) 기준 이전(-1)/다음(1) 프롬프트의 줄.
+  // 이전이 없으면 null, 다음이 없으면 'bottom' (맨 아래로)
+  promptJumpLine(lines, viewportY, dir) {
+    const sorted = [...new Set(lines)].sort((a, b) => a - b);
+    if (dir < 0) {
+      const prev = sorted.filter((l) => l < viewportY);
+      return prev.length ? prev[prev.length - 1] : null;
+    }
+    const next = sorted.find((l) => l > viewportY);
+    return next === undefined ? 'bottom' : next;
+  },
+
+  // Cmd/Ctrl+↑/↓: 이전/다음 프롬프트로 스크롤. 처리했으면 true.
+  // 프롬프트 표식이 없거나 전체 화면 앱(대체 버퍼) 중이면 false — 키를 앱에 그대로 넘긴다
+  jumpToPrompt(id, dir) {
+    const v = this.views.get(id);
+    if (!v || !v.promptMarkers || v.term.buffer.active.type !== 'normal') return false;
+    const alive = v.promptMarkers.filter((m) => !m.isDisposed && m.line >= 0);
+    if (alive.length !== v.promptMarkers.length) v.promptMarkers.splice(0, v.promptMarkers.length, ...alive);
+    if (!alive.length) return false;
+    const target = this.promptJumpLine(alive.map((m) => m.line), v.term.buffer.active.viewportY, dir);
+    if (target === 'bottom') this.scrollToBottom(id, true);
+    else if (target !== null) v.term.scrollToLine(target);
+    return true;
   },
 
   // 복구(frozen) 중 세션당 라이브 큐 상한 — 복구가 길어져도 메모리 스파이크를 막는다
@@ -2254,6 +2307,12 @@ const TerminalView = {
       if (v.contextMenuHandler) v.holder.removeEventListener('contextmenu', v.contextMenuHandler);
       if (v.linkDisposable) {
         try { v.linkDisposable.dispose(); } catch (_) {}
+      }
+      if (v.oscDisposable) {
+        try { v.oscDisposable.dispose(); } catch (_) {}
+      }
+      for (const m of v.promptMarkers || []) {
+        try { m.dispose(); } catch (_) {}
       }
       this._detachWebgl(v);
       v.term.dispose();

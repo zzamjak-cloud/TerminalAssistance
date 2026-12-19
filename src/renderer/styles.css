@@ -203,6 +203,50 @@ button:disabled:hover { border-color: var(--border); }
 .wt-branch-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wt-branch-tag { color: var(--fg-dim); font-size: 10px; flex: 0 0 auto; }
 
+/* 변경 검토 모달 */
+.rv-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+.rv-info { flex: 1; color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-body { display: flex; gap: 8px; height: calc(94vh - 230px); min-height: 240px; }
+.rv-files {
+  flex: 0 0 300px; overflow-y: auto; font-size: 12px;
+  border: 1px solid var(--border); border-radius: 6px;
+}
+.rv-section { padding: 4px 8px; color: var(--fg-dim); font-size: 11px; background: var(--bg); position: sticky; top: 0; }
+.rv-empty-sec { padding: 4px 8px; color: var(--fg-dim); font-size: 11px; }
+.rv-file { display: flex; align-items: center; gap: 6px; padding: 3px 8px; cursor: pointer; }
+.rv-file:hover { background: var(--bg-hover); }
+.rv-file.active { background: var(--accent-tint); }
+.rv-file input { width: auto; margin: 0; flex: 0 0 auto; }
+.rv-badge { flex: 0 0 auto; width: 14px; text-align: center; font-weight: 700; font-size: 11px; }
+.rv-badge.mod, .rv-badge.ren { color: var(--git-mod); }
+.rv-badge.add { color: var(--git-add); }
+.rv-badge.del { color: var(--exited); }
+.rv-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-stat { flex: 0 0 auto; font-size: 10px; font-family: Menlo, Consolas, "D2Coding", monospace; }
+.rv-plus { color: var(--git-add); }
+.rv-minus { color: var(--exited); }
+.rv-diff-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rv-diff-note { display: none; padding: 4px 8px; font-size: 11px; color: var(--fg-dim); }
+.rv-diff-note.on { display: block; }
+.rv-diff-note.warn { color: var(--caution); }
+.rv-diff {
+  flex: 1; overflow: auto; user-select: text;
+  background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px;
+  font-family: Menlo, Consolas, "D2Coding", monospace; font-size: 12px; line-height: 1.5;
+}
+.rv-line { display: flex; white-space: pre; min-width: max-content; }
+.rv-no { flex: 0 0 44px; padding-right: 6px; text-align: right; color: var(--fg-dim); opacity: .7; user-select: none; }
+.rv-text { padding-left: 6px; }
+.rv-line.add { background: var(--running-tint); }
+.rv-line.del { background: var(--exited-tint); }
+.rv-line.hunk { background: var(--accent-tint); color: var(--fg-dim); }
+.rv-line.meta, .rv-line.note { color: var(--fg-dim); }
+#modal .rv-msg { margin-top: 8px; resize: vertical; }
+#modal .rv-actions { align-items: center; margin-top: 10px; }
+#modal .rv-actions .hidden { display: none; }
+.rv-state { flex: 1; font-size: 11px; color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-state.warn { color: var(--caution); white-space: normal; }
+
 .form-help.warn, .modal-text.warn { color: var(--caution); }
 .modal-text { font-size: 12px; line-height: 1.6; margin: 8px 0 0; word-break: break-all; user-select: text; }
 .check-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; cursor: pointer; }
@@ -257,6 +301,7 @@ button:disabled:hover { border-color: var(--border); }
 .status-tag.running { color: var(--running); background: var(--running-tint); }
 .status-tag.waiting { color: var(--waiting); background: var(--waiting-tint); font-weight: 700; animation: pulse 1.2s ease-in-out infinite; }
 .status-tag.done { color: var(--done); background: var(--done-tint); font-weight: 700; }
+.status-tag.done.failed { color: var(--exited); background: var(--exited-tint); }
 .status-tag.exited { color: var(--exited); background: var(--exited-tint); }
 
 #btn-add-project { padding: 2px 8px; font-size: 13px; }
@@ -691,18 +736,20 @@ button:disabled:hover { border-color: var(--border); }
 .dash-tile.s-running .dash-dot { background: var(--running); animation: pulse 1.2s ease-in-out infinite; }
 .dash-tile.s-waiting .dash-dot { background: var(--waiting); animation: pulse 1.2s ease-in-out infinite; }
 .dash-tile.s-done .dash-dot { background: var(--done); }
+.dash-tile.s-done.failed .dash-dot { background: var(--exited); }
 .dash-tile.s-exited .dash-dot { background: var(--exited); }
 .dash-tile.s-waiting { border-color: var(--waiting); }
 .dash-tile.s-waiting .dash-head { background: var(--waiting-tint-hi); border-bottom-color: var(--waiting-tint-hi); }
 .dash-tile.s-waiting .dash-meta { color: var(--waiting); font-weight: 700; }
 .dash-tile.s-done { border-color: var(--done); }
+.dash-tile.s-done.failed { border-color: var(--exited); }
 .dash-tile.s-running .dash-meta { color: var(--running); }
 .dash-tile.s-idle .dash-name, .dash-tile.s-exited .dash-name { color: var(--fg-dim); }
 /* 대기중은 색을 쓰지 않는다 — 아무 일도 없다는 뜻이므로 눈에 띌 이유가 없다 */
 .dash-tile:hover { box-shadow: 0 0 0 1px var(--accent-strong); }
 .dash-tile.active { box-shadow: inset 0 0 0 2px var(--accent-strong); }
 /* 백그라운드 프로세스 카드 — 남은 것(닫힌 탭·이전 실행)은 주의색, 열린 탭 소속은 차분하게 */
-.dash-orphan .dash-name { font-family: var(--mono, monospace); font-size: 11px; }
+.dash-orphan .dash-name { font-family: Menlo, Consolas, "D2Coding", monospace; font-size: 11px; }
 .dash-orphan.leftover { border-color: var(--waiting); }
 .dash-orphan.leftover .dash-dot { background: var(--waiting); }
 .dash-orphan.leftover { cursor: default; }
@@ -1452,7 +1499,7 @@ button:disabled:hover { border-color: var(--border); }
 }
 .orphan-main { flex: 1; min-width: 0; }
 .orphan-cmd {
-  font-family: var(--mono, monospace); font-size: 12px;
+  font-family: Menlo, Consolas, "D2Coding", monospace; font-size: 12px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .orphan-meta { color: var(--fg-dim); font-size: 11px; margin-top: 2px; }
@@ -1464,6 +1511,7 @@ button:disabled:hover { border-color: var(--border); }
 .mini-dot.running { background: var(--running); animation: pulse 1.2s ease-in-out infinite; }
 .mini-dot.waiting { background: var(--waiting); animation: pulse 1.2s ease-in-out infinite; }
 .mini-dot.done { background: var(--done); }
+.mini-dot.done.failed { background: var(--exited); }
 .mini-dot.exited { background: var(--exited); }
 
 /* ── 포인터 드래그 정렬 (프로젝트·프리셋 공용) ── */

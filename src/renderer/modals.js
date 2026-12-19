@@ -676,6 +676,8 @@ Object.assign(App, {
             ${group(tr('세션 실행'))}
             ${toggle('m-keep-running', st.keepRunningOnClose !== false, tr('창을 닫아도 백그라운드에서 계속 실행'), tr('창을 닫으면 메뉴 막대(Windows: 알림 영역) 아이콘으로 숨고, 세션·폰 원격·알림은 계속 동작합니다. 완전히 끄려면 아이콘 메뉴의 종료(macOS 는 Cmd+Q 도 가능)를 쓰세요.'))}
             ${toggle('m-claude-classic', st.claudeClassicRenderer !== false, tr('Claude Code 클래식 렌더러'), tr('대화를 터미널 스크롤백에 남겨 PC 스크롤·드래그 선택과 폰 스와이프가 매끄럽습니다. 끄면 Claude Code 기본 전체 화면 모드로 실행됩니다. 새 세션부터 적용됩니다.'))}
+            ${toggle('m-restore-screen', st.restoreScreen !== false, tr('재시작 후 터미널 화면 복원'), tr('앱을 다시 켜면 각 탭의 지난 화면 내용을 되살립니다. 켜 두면 터미널 출력(탭당 최근 256KB)이 이 컴퓨터 디스크(앱 데이터 폴더)에 저장되므로, 화면에 비밀번호·토큰이 나왔다면 함께 남습니다. 끄면 저장하지 않고 이미 저장된 내용도 지웁니다.'))}
+            ${toggle('m-shell-integration', st.shellIntegration !== false, tr('셸 통합 (종료 코드·프롬프트 이동)'), tr("zsh·bash 세션에 가벼운 훅을 넣어 명령의 종료 코드와 소요 시간을 정확히 알립니다. 실패한 명령은 '실패'로 표시되고, Cmd/Ctrl+↑/↓ 로 이전·다음 프롬프트로 이동할 수 있습니다. 셸 설정 파일은 수정하지 않으며 새 세션부터 적용됩니다."))}
             ${group(tr('에이전트 조작'), '', tr('에이전트가 MCP·ta 명령으로 새 탭을 띄우고, 자기가 띄운 탭에 프롬프트를 보내고 결과를 읽습니다. 사용자가 연 탭은 건드릴 수 없고, 허가 승인은 사람만 합니다. 켠 뒤 새로 연 탭부터 적용됩니다.'))}
             ${toggle('m-agent-control', st.agentControl === true, tr('에이전트 조작 허용'), '')}
             ${agentApi ? row(tr('Claude Code 에 등록'), tr('터미널에서 한 번 실행하세요'), `<input type="text" id="m-agent-claude-cmd" class="mono" readonly spellcheck="false" value="${escapeHtml(agentApi.claudeCommand || '')}"><button type="button" class="btn" id="m-agent-claude-copy">${tr('복사')}</button>`) : ''}
@@ -815,6 +817,8 @@ Object.assign(App, {
             notifyOnWaiting: m.querySelector('#m-notify-wait').checked,
             showPromptInput: m.querySelector('#m-show-prompt-input').checked,
             claudeClassicRenderer: m.querySelector('#m-claude-classic').checked,
+            restoreScreen: m.querySelector('#m-restore-screen').checked,
+            shellIntegration: m.querySelector('#m-shell-integration').checked,
             killBackgroundOnClose: m.querySelector('#m-kill-bg').checked,
             keepRunningOnClose: m.querySelector('#m-keep-running').checked,
             agentControl: m.querySelector('#m-agent-control').checked,
