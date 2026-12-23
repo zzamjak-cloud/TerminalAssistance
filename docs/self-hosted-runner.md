@@ -30,13 +30,11 @@ GitHub 호스티드 macOS 러너가 부족해 릴리스가 취소되는 일을 �
    # 기대값: AF3E52B26ED7CBAFE54E3E5FE156D503FCABC63C
    bash scripts/macos-selfsign.sh cert   # 없을 때만 — ~/.tauri 의 p12 를 가져온다
    ```
-2. **codesign 키 접근 허용** — 이걸 안 하면 빌드 중 키체인 허락 창이 떠서 작업이 멈춘다.
+2. **codesign 키 접근 허용** — 이걸 안 하면 서명 단계가 허락 창 없이 `errSecInternalComponent`로 실패할 수 있다.
    아래 명령은 로그인 암호를 묻는다(한 번만).
    ```bash
-   security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
-     -k "$(read -rs -p '로그인 암호: ' p; echo "$p")" ~/Library/Keychains/login.keychain-db >/dev/null
+   security set-key-partition-list -S apple-tool:,apple:,codesign: -s ~/Library/Keychains/login.keychain-db >/dev/null
    ```
-   대신 첫 실행 때 뜨는 키체인 창에서 「항상 허용」을 눌러도 된다.
 3. **Rust 타깃**
    ```bash
    rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -44,7 +42,14 @@ GitHub 호스티드 macOS 러너가 부족해 릴리스가 취소되는 일을 �
 4. **러너 등록** — GitHub 저장소 → Settings → Actions → Runners → New self-hosted runner(macOS, ARM64)의 명령을 따른다.
    - 설치 위치는 보호 폴더(데스크톱·문서·iCloud) 밖: `~/actions-runner`
    - `config.sh` 단계에서 라벨 추가: `--labels ta-release`
-   - 서비스로 등록: `./svc.sh install && ./svc.sh start`
+   - 서비스로 등록: `./svc.sh install`
+   - 시작 전에 서비스 설정에서 `SessionCreate`를 뺀다. 남아 있으면 러너가 별도 보안 세션에서 돌아 로그인 키체인을
+     쓰지 못하고 서명이 `errSecInternalComponent`로 실패한다. `svc.sh install`을 다시 하면 되살아나므로 그때도 뺀다.
+     ```bash
+     /usr/libexec/PlistBuddy -c 'Delete :SessionCreate' \
+       ~/Library/LaunchAgents/actions.runner.zzamjak-cloud-TerminalAssistance.*.plist
+     ./svc.sh start
+     ```
      (LaunchAgent라 **로그인해 있을 때만** 작업을 받는다. 로그아웃 상태면 작업이 대기열에 머문다.)
    - `cargo`·`node`·`gh`가 PATH에 있는 셸에서 `svc.sh install`을 실행해야 서비스가 같은 PATH를 쓴다.
 5. **보안** — 공개 저장소라 포크 PR이 내 Mac에서 코드를 실행하지 못하게 한다.
@@ -61,7 +66,7 @@ GitHub 호스티드 macOS 러너가 부족해 릴리스가 취소되는 일을 �
    ```bash
    gh variable set MAC_RUNNER --body '["self-hosted","ta-release"]'
    ```
-3. **리허설** — 게시 없이 빌드·검증만 한다. Mac 앞에서 키체인 창이 뜨는지 지켜본다.
+3. **리허설** — 게시 없이 빌드·검증만 한다.
    ```bash
    gh workflow run release.yml --ref main && gh run watch
    ```
