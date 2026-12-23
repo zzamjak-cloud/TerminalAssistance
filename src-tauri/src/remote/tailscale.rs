@@ -16,6 +16,8 @@ pub const HTTPS_PORT: u16 = 7443;
 const CLI_TIMEOUT: Duration = Duration::from_millis(2000);
 // serve 는 HTTPS 미활성 등에서 안내를 띄우고 대기할 수 있어 시간 초과로 끊는다
 const SERVE_TIMEOUT: Duration = Duration::from_secs(6);
+// 자식 종료 뒤 남은 출력을 기다리는 한도 — 손자가 파이프를 쥐고 있으면 EOF 가 오지 않는다
+const OUTPUT_GRACE: Duration = Duration::from_millis(500);
 
 // CLI 가 없을 때 감시 주기마다 프로세스 생성을 시도하지 않게 — 설치 직후를 놓치지 않도록 TTL 을 둔다
 static CLI_MISSING_AT: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
@@ -83,29 +85,40 @@ fn run_with(bin: &str, args: &[String], timeout: Duration) -> Run {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    // macOS 의 /usr/local/bin/tailscale 은 셸 스크립트라 실제 CLI 는 손자다 — 그룹으로 묶어 함께 죽인다
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
     let Ok(mut child) = cmd.spawn() else { return Run::NotFound };
     // 출력이 파이프 버퍼보다 크면(피어가 많은 status --json) 읽지 않는 한 자식이 멈춘다 — 별도 스레드로 비운다
-    let reader = child.stdout.take().map(|mut so| {
+    let (tx, rx) = std::sync::mpsc::channel();
+    if let Some(mut so) = child.stdout.take() {
         std::thread::spawn(move || {
             let mut out = String::new();
             let _ = so.read_to_string(&mut out);
-            out
-        })
-    });
+            let _ = tx.send(out);
+        });
+    }
     let deadline = Instant::now() + timeout;
     let ok = loop {
         match child.try_wait() {
             Ok(Some(st)) => break st.success(),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(30)),
             _ => {
+                #[cfg(unix)]
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
                 let _ = child.kill();
                 let _ = child.wait();
-                break false;
+                return Run::Done(None);
             }
         }
     };
-    let out = reader.and_then(|h| h.join().ok()).unwrap_or_default();
-    Run::Done(ok.then_some(out))
+    let out = rx.recv_timeout(OUTPUT_GRACE).ok();
+    Run::Done(out.filter(|_| ok))
 }
 
 /// force: 사용자 조작 경로 — '없음' 캐시를 무시하고 다시 찾는다 (방금 설치했을 수 있다)
@@ -326,6 +339,40 @@ mod tests {
                 "LastSeen": "2026-10-01T12:00:00Z" }
       }
     }"#;
+
+    #[cfg(unix)]
+    fn sh(script: &str, timeout: Duration) -> (Option<String>, Duration) {
+        let t0 = Instant::now();
+        let Run::Done(out) = run_with("/bin/sh", &strs(&["-c", script]), timeout) else { panic!("sh 없음") };
+        (out, t0.elapsed())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_kills_grandchild_of_wrapper_script() {
+        let f = std::env::temp_dir().join(format!("ta-ts-grandchild-{}", std::process::id()));
+        // 손자 PID 를 남기고 스크립트가 손자를 기다린다 — 래퍼 스크립트와 같은 구조
+        let (out, took) = sh(&format!("sleep 20 & echo $! > '{}'; wait", f.display()), Duration::from_millis(500));
+        let pid: i32 = std::fs::read_to_string(&f).unwrap().trim().parse().unwrap();
+        let _ = std::fs::remove_file(&f);
+        assert_eq!(out, None);
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        // 고아가 된 손자는 launchd/init 이 거둘 때까지 잠깐 좀비로 남을 수 있다
+        let gone = (0..50).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            unsafe { libc::kill(pid, 0) != 0 }
+        });
+        assert!(gone, "손자 프로세스가 남아 있음: {pid}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn leftover_pipe_holder_does_not_block() {
+        let (out, took) = sh("sleep 8 & echo hi", Duration::from_secs(2));
+        assert_eq!(out, None);
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        assert_eq!(sh("echo hi", Duration::from_secs(2)).0.as_deref(), Some("hi\n"));
+    }
 
     #[test]
     fn parses_cert_domains_and_https_host() {
