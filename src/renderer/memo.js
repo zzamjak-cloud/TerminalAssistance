@@ -245,7 +245,8 @@ Object.assign(App, {
     App.closeTerminalContextMenu();
     // 라이브 선택이 사라진 직후라도 최근 선택(30초 캐시)이 있으면 메뉴를 띄운다
     const selection = TerminalView.getSelection(sessionId, { allowCached: true });
-    if (!selection) return; // 항목이 전부 선택 기반 — 빈 메뉴는 띄우지 않는다
+    const table = TerminalView.tableAtPoint(sessionId, ev);
+    if (!selection && !table) return; // 빈 메뉴는 띄우지 않는다
     const menu = document.createElement('div');
     menu.className = 'term-context-menu';
     const mkItem = (label, fn) => {
@@ -262,24 +263,30 @@ Object.assign(App, {
       };
       menu.appendChild(btn);
     };
-    mkItem(tr('복사'), () => {
-      const v = TerminalView.views.get(sessionId);
-      // 라이브 선택이 있으면 터미널에 포커스 후 복사 명령 → rich copy 핸들러 경유(색상 보존)
-      if (v && typeof v.term.hasSelection === 'function' && v.term.hasSelection()) {
-        try {
-          v.term.focus();
-          document.execCommand('copy');
-          return;
-        } catch (_) {}
-      }
-      // 선택이 이미 사라졌으면 캐시된 텍스트를 평문으로 복사
-      try { void navigator.clipboard.writeText(selection); } catch (_) {}
-    });
-    // TUI 가 줄바꿈해 둔 긴 명령어를 그대로 붙여넣을 수 있게 줄바꿈·들여쓰기를 걷어낸다
-    mkItem(tr('한 줄로 복사 (명령어)'), () => { void TerminalView.copySelectionOneLine(sessionId); });
-    mkItem(tr('메모에 등록하기'), () => {
-      App.showMemoModal({ prefillText: selection, sessionId });
-    });
+    if (selection) {
+      mkItem(tr('복사'), () => {
+        const v = TerminalView.views.get(sessionId);
+        // 라이브 선택이 있으면 터미널에 포커스 후 복사 명령 → rich copy 핸들러 경유(색상 보존)
+        if (v && typeof v.term.hasSelection === 'function' && v.term.hasSelection()) {
+          try {
+            v.term.focus();
+            document.execCommand('copy');
+            return;
+          } catch (_) {}
+        }
+        // 선택이 이미 사라졌으면 캐시된 텍스트를 평문으로 복사
+        try { void navigator.clipboard.writeText(selection); } catch (_) {}
+      });
+      // TUI 가 줄바꿈해 둔 긴 명령어를 그대로 붙여넣을 수 있게 줄바꿈·들여쓰기를 걷어낸다
+      mkItem(tr('한 줄로 복사 (명령어)'), () => { void TerminalView.copySelectionOneLine(sessionId); });
+      mkItem(tr('메모에 등록하기'), () => {
+        App.showMemoModal({ prefillText: selection, sessionId });
+      });
+    }
+    if (table) {
+      if (table.cell) mkItem(tr('셀 복사'), () => { void TerminalView.copyTableCell(table); });
+      mkItem(tr('표로 복사'), () => { void TerminalView.copyTable(table); });
+    }
     document.body.appendChild(menu);
     const rect = menu.getBoundingClientRect();
     menu.style.left = Math.max(0, Math.min(ev.clientX, window.innerWidth - rect.width - 6)) + 'px';

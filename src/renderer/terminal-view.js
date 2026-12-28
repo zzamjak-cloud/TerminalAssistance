@@ -2177,6 +2177,56 @@ const TerminalView = {
     }
   },
 
+  // 마우스 위치의 표 (없으면 null) — 메뉴를 여는 시점에 뽑아 둔다. 그 뒤 출력으로 화면이 밀려도 안전하다
+  tableAtPoint(id, ev) {
+    const v = this.views.get(id);
+    const screen = v && v.holder.querySelector('.xterm-screen');
+    if (!screen) return null;
+    const { term } = v;
+    const buf = term.buffer.active;
+    const rect = screen.getBoundingClientRect();
+    const col = Math.floor((ev.clientX - rect.left) / (rect.width / term.cols));
+    const row = Math.floor((ev.clientY - rect.top) / (rect.height / term.rows));
+    if (!(col >= 0 && col < term.cols && row >= 0 && row < term.rows)) return null;
+    const cell = buf.getNullCell();
+    return TermLinks.tableAt((y) => {
+      const line = buf.getLine(y);
+      return line ? Array.from({ length: line.length }, (_, x) => this._cellChar(line, x, cell)) : null;
+    }, buf.viewportY + row, col);
+  },
+
+  async copyTableCell(table) {
+    try {
+      await navigator.clipboard.writeText(table.cell);
+      App.showToast(tr('셀을 복사했습니다'), 1500);
+    } catch (_) {
+      App.showToast(tr('복사하지 못했습니다'), 2500);
+    }
+  },
+
+  // 스프레드시트·노션에 표로 붙도록 HTML 표와 TSV 를 함께 넣는다
+  async copyTable(table) {
+    const tsv = table.rows.map((r) => r.join('\t')).join('\n');
+    // 색을 지정하지 않으면 WebKit 이 앱의 밝은 글자색을 넣어, 흰 문서에 붙였을 때 보이지 않는다
+    const html = '<table style="color: #000">' + table.rows.map((r, i) => {
+      const tag = i === 0 && table.header ? 'th' : 'td';
+      return '<tr>' + r.map((c) => `<${tag}>${this._escapeSelectionHtml(c)}</${tag}>`).join('') + '</tr>';
+    }).join('') + '</table>';
+    try {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': new Blob([tsv], { type: 'text/plain' }),
+          'text/html': new Blob([html], { type: 'text/html' })
+        })]);
+      } catch (_) {
+        await navigator.clipboard.writeText(tsv);
+      }
+      App.showToast(tr('표를 복사했습니다'), 1500);
+    } catch (_) {
+      App.showToast(tr('복사하지 못했습니다'), 2500);
+    }
+  },
+
   clearSelection(id) {
     const v = this.views.get(id);
     if (!v) return;

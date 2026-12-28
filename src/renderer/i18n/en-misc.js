@@ -172,6 +172,8 @@ Object.assign((window.I18N_DICT = window.I18N_DICT || { en: {} }).en, {
   '⚠ 되돌리기 실패 — {why}': '⚠ Revert failed — {why}',
   '복사': 'Copy',
   '한 줄로 복사 (명령어)': 'Copy as one line (command)',
+  '셀 복사': 'Copy cell',
+  '표로 복사': 'Copy as table',
   '메모에 등록하기': 'Add to memo',
   '메모를 저장할 프로젝트 세션을 먼저 열어 주세요.': 'Open a project session first to save a memo.',
   '제목과 본문을 모두 입력해 주세요.': 'Enter both a title and a body.',

@@ -48,6 +48,100 @@ const TermLinks = {
     return out.trim();
   },
 
+  // ── 테두리 문자로 그린 표 ──
+  // lineAt(y): 물리 행의 셀 배열 (와이드 문자의 후속 셀은 ''), 없으면 null.
+  // 클릭 지점(row, col)을 품은 표를 { rows, header, cell } 로 돌려준다. 표가 아니거나
+  // 위·아래 테두리가 잘렸으면 null — 일부만 복사된 줄 모르고 쓰는 일을 막는다.
+  tableAt(lineAt, row, col) {
+    const read = (y) => {
+      const cells = lineAt(y);
+      if (!cells) return null;
+      const text = cells.join('').trim();
+      // 답변이 표로 시작하면 위 테두리 앞에 글머리("⏺ ")가 붙는다
+      const edge = text.match(/^(?:[⏺●•]\s+)?([┌╭┏╔├┣╠└╰┗╚])[─━═┬┳╦┼╋╬┴┻╩]+[┐╮┓╗┤┫╣┘╯┛╝]$/);
+      if (edge) {
+        const kind = '┌╭┏╔'.includes(edge[1]) ? 'top' : '└╰┗╚'.includes(edge[1]) ? 'bottom' : 'mid';
+        const first = cells.indexOf(edge[1]);
+        return { kind, first, last: first + text.length - text.indexOf(edge[1]) - 1, columns: (text.match(/[┬┳╦┼╋╬┴┻╩]/g) || []).length + 1 };
+      }
+      if (!/^[│┃║].*[│┃║]$/.test(text)) return null;
+      // 이모지 폭 계산이 TUI 와 달라 테두리가 밀린 행이 있어, 열은 행마다 그 행의 세로선으로 나눈다
+      const bars = [];
+      cells.forEach((c, x) => { if (/^[│┃║]$/.test(c)) bars.push(x); });
+      const parts = bars.slice(1).map((x, i) => ({
+        text: cells.slice(bars[i] + 1, x).join('').trim(),
+        used: cells.slice(bars[i] + 1, x).reduce((n, c, k) => (c.trim() || c === '' ? k : n), 0),
+        width: x - bars[i] - 3 // 양쪽 여백 한 칸씩 제외
+      }));
+      return { kind: 'row', y, bars, parts, first: bars[0], last: bars[bars.length - 1], columns: parts.length };
+    };
+
+    const hit = read(row);
+    if (!hit || hit.columns < 2 || col < hit.first || col > hit.last) return null;
+    const lines = [hit];
+    for (let y = row; lines[0].kind !== 'top';) {
+      const l = read(--y);
+      if (!l || l.kind === 'bottom' || l.columns !== hit.columns) return null;
+      lines.unshift(l);
+    }
+    for (let y = row; lines[lines.length - 1].kind !== 'bottom';) {
+      const l = read(++y);
+      if (!l || l.kind === 'top' || l.columns !== hit.columns) return null;
+      lines.push(l);
+    }
+
+    let groups = [[]];
+    for (const l of lines.slice(1, -1)) {
+      if (l.kind === 'mid') groups.push([]);
+      else groups[groups.length - 1].push(l);
+    }
+    groups = groups.filter((g) => g.length);
+    if (!groups.length) return null;
+    const header = groups.length > 1;
+    // 행 사이마다 선을 긋지 않는 표(머리글 아래에만 선)는 본문의 물리 줄 하나가 행 하나다
+    if (groups.length <= 2) {
+      const body = groups.pop();
+      if (this._isWrappedRow(body)) groups.push(body);
+      else body.forEach((l) => groups.push([l]));
+    }
+
+    const rows = groups.map((g) => g[0].parts.map((_, c) => this._joinCellLines(g.map((l) => l.parts[c]))));
+    const r = groups.findIndex((g) => g.some((l) => l.y === row));
+    const c = r < 0 ? -1 : Math.max(0, hit.bars.filter((x) => x < col).length - 1);
+    return { rows, header, cell: r < 0 ? '' : rows[r][c] };
+  },
+
+  // 줄바꿈된 한 행인가 — 다음 줄의 첫 단어가 앞줄에 들어갈 자리가 있었다면 줄바꿈이 아니라 별개의 행이다
+  _isWrappedRow(lines) {
+    return lines.every((l, i) => i === 0 || l.parts.every((p, c) => {
+      if (!p.text) return true;
+      const prev = lines[i - 1].parts[c];
+      return !!prev.text && prev.used + 1 + this._textCols(p.text.split(/\s/)[0]) > prev.width;
+    }));
+  },
+
+  _textCols(s) {
+    let n = 0;
+    for (const ch of s) n += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}]/u.test(ch) ? 2 : 1;
+    return n;
+  },
+
+  // 셀 안의 줄을 잇는다. 셀 폭보다 긴 경로·URL 이 폭 끝에서 잘린 경우만 공백 없이 붙인다
+  // (일반 단어는 폭을 우연히 꽉 채운 것과 구분할 수 없어 공백으로 잇는다)
+  _joinCellLines(parts) {
+    let out = '';
+    let prev = null;
+    for (const p of parts) {
+      if (!p.text) continue;
+      const tail = out.split(/\s/).pop();
+      const cut = prev && prev.used >= prev.width && /[/\\_=?&]/.test(tail)
+        && this._textCols(tail + p.text.split(/\s/)[0]) > prev.width;
+      out += (out && !cut ? ' ' : '') + p.text;
+      prev = p;
+    }
+    return out.replace(/\s+/g, ' ');
+  },
+
   // 경로 꼬리의 :줄(:열) 분리
   splitLineSuffix(s) {
     const m = String(s).match(/^(.*?)(?::(\d+)(?::(\d+))?)?$/);
