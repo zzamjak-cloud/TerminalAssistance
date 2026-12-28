@@ -6,6 +6,8 @@
 const SUBAGENT_HUNG_MS = 5 * 60 * 1000;
 // 서브 에이전트가 완료/유휴인데 메인 세션도 쉬는 상태가 이 시간 넘게 이어지면 방치(stalled) 의심
 const SUBAGENT_STALLED_MS = 90 * 1000;
+// 완료된 항목은 이 시간이 지나면 목록에서 뺀다 — 방치 알림(90초)이 먼저 뜬 뒤 사라지게 더 길게 둔다
+const SUBAGENT_DONE_HIDE_MS = 3 * 60 * 1000;
 // 재시작 횟수가 이 이상 누적되면 재시작 루프 의심
 const SUBAGENT_LOOP_RESTARTS = 3;
 // 같은 서브 에이전트 경고로 알림을 반복 보내지 않는 최소 간격
@@ -20,6 +22,11 @@ function formatSubagentAge(ms) {
   const hr = Math.floor(min / 60);
   const rem = min % 60;
   return rem ? `${hr}h${rem}m` : `${hr}h`;
+}
+
+// 완료 후 오래된 항목인가. 상태 파일은 지우지 않으므로 같은 에이전트가 재개되면 다시 표시된다.
+function isExpiredSubagent(sub, now) {
+  return sub.state === 'done' && Number(sub.updatedAt) > 0 && now - sub.updatedAt >= SUBAGENT_DONE_HIDE_MS;
 }
 
 // 개별 서브 에이전트 상태 분류.
@@ -137,13 +144,15 @@ if (typeof App !== 'undefined') {
     _subagentNotified: new Map(), // `${sid}:${subId}:${attention}` → 마지막 알림 시각
     _subagentTimer: null,
 
-    subagentsFor(sessionId) {
-      return (App.state.subagents && App.state.subagents[sessionId]) || [];
+    subagentsFor(sessionId, now) {
+      const list = (App.state.subagents && App.state.subagents[sessionId]) || [];
+      const tsNow = typeof now === 'number' ? now : Date.now();
+      return list.filter((sub) => !isExpiredSubagent(sub, tsNow));
     },
 
     subagentSummaryFor(session, now) {
       if (!session) return summarizeSubagents([], 'idle', 0, now);
-      const list = App.subagentsFor(session.id);
+      const list = App.subagentsFor(session.id, now);
       const lastChange = App._lastChangeAt ? (App._lastChangeAt.get(session.id) || 0) : 0;
       return summarizeSubagents(list, session.status, lastChange, now);
     },
@@ -184,7 +193,7 @@ if (typeof App !== 'undefined') {
       const allowNotify = App.state.settings.notifyOnWaiting || App.state.settings.notifyOnDone;
       if (!allowNotify) return;
       for (const s of App.state.sessions) {
-        const list = App.subagentsFor(s.id);
+        const list = App.subagentsFor(s.id, tsNow);
         if (!list.length) continue;
         const summary = App.subagentSummaryFor(s, tsNow);
         const watching = s.id === App.state.activeId && document.hasFocus();

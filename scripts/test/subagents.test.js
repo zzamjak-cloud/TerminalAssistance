@@ -61,6 +61,21 @@ module.exports = {
     const prompt = m.buildSubagentWakeupPrompt(sum.items);
     t.check('깨우기 프롬프트에 방치·무응답·반복 항목 이름 포함', prompt.includes('Reviewer') && prompt.includes('Tester') && prompt.includes('Stuck') && prompt.includes('Looper') && !prompt.includes('Explorer'));
 
+    // 완료 항목 자동 숨김 — 실제 App.subagentsFor 경로로 확인
+    const box = { App: { state: { subagents: { s1: [
+      { id: 'old', state: 'done', updatedAt: now - 180_000 },
+      { id: 'fresh', state: 'done', updatedAt: now - 179_000 },
+      { id: 'idle', state: 'idle', updatedAt: now - 3_600_000 },
+      { id: 'run', state: 'running', updatedAt: now - 3_600_000 },
+      { id: 'err', state: 'error', updatedAt: now - 3_600_000 },
+    ] } } } };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'subagents.js'), 'utf8'), box);
+    const ids = () => box.App.subagentsFor('s1', now).map((x) => x.id).join();
+    t.check('완료 3분이 지난 항목만 목록에서 빠진다', ids() === 'fresh,idle,run,err', ids());
+    t.check('요약에서도 빠진다', box.App.subagentSummaryFor({ id: 's1', status: 'idle' }, now).total === 4);
+    box.App.state.subagents.s1[0] = { id: 'old', state: 'running', updatedAt: now };
+    t.check('숨겨진 에이전트가 재개되면 다시 나타난다', ids().startsWith('old,'), ids());
+
     // 9. 경과 시간 표기
     t.check('시간 포맷(초/분/시간)', m.formatSubagentAge(42_000) === '42s' && m.formatSubagentAge(180_000) === '3m' && m.formatSubagentAge(5_400_000) === '1h30m');
   },
