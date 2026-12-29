@@ -435,6 +435,21 @@ pub async fn hook_prompt(session_id: String) -> Value {
     json!({ "hooked": hooked, "stateTs": state_ts, "entries": entries })
 }
 
+/// 훅이 기록한 이 탭의 최신 상태 ("busy" | "waiting" | "done")
+pub fn state_of(session_id: &str) -> Option<String> {
+    let text = fs::read_to_string(state_dir()?.join(format!("{}.json", session_id))).ok()?;
+    parse_state_json(&text)?["state"].as_str().map(str::to_string)
+}
+
+/// UserPromptSubmit 이 이 내용의 프롬프트를 받았는가 (긴 붙여넣기는 태그로 감싸 오므로 포함 여부로 본다)
+pub fn received_prompt(session_id: &str, text: &str) -> bool {
+    state_dir().is_some_and(|d| {
+        read_prompt_tail(&d.join(format!("{}.prompt", session_id)))
+            .iter()
+            .any(|e| e["prompt"].as_str().is_some_and(|p| p.contains(text)))
+    })
+}
+
 /// 프롬프트 기록 파일의 끝부분을 읽어 최근 항목을 돌려준다
 fn read_prompt_tail(path: &PathBuf) -> Vec<Value> {
     use std::io::{Read, Seek, SeekFrom};

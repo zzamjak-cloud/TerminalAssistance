@@ -26,6 +26,7 @@ mod shell_integration;
 mod remote;
 mod resume;
 mod store;
+mod sub_watch;
 mod tray;
 mod util;
 mod worktree;
@@ -417,6 +418,7 @@ fn update_settings(
     agent_control: Option<bool>,
     restore_screen: Option<bool>,
     shell_integration: Option<bool>,
+    subagent_auto_wake: Option<bool>,
 ) -> Result<store::Settings, String> {
     let mut s = plock(&store);
     if let Some(v) = font_size {
@@ -469,6 +471,9 @@ fn update_settings(
     }
     if let Some(v) = shell_integration {
         s.data.settings.shell_integration = v;
+    }
+    if let Some(v) = subagent_auto_wake {
+        s.data.settings.subagent_auto_wake = v;
     }
     s.save()?;
     let out = s.data.settings.clone();
@@ -1180,7 +1185,7 @@ pub(crate) fn reveal_session(app: &AppHandle, session_id: Option<String>) {
 // 유효하므로(시작 메뉴 바로가기가 등록한다) 개발 빌드는 PowerShell AUMID 로 대체한다 —
 // 플러그인이 app_id 를 붙이는 조건과 동일하게 맞춘다.
 #[cfg(windows)]
-fn show_clickable_notification(
+pub(crate) fn show_clickable_notification(
     app: &AppHandle,
     title: String,
     body: String,
@@ -1213,7 +1218,7 @@ fn show_clickable_notification(
 }
 
 #[cfg(target_os = "macos")]
-fn show_clickable_notification(
+pub(crate) fn show_clickable_notification(
     app: &AppHandle,
     title: String,
     body: String,
@@ -1224,7 +1229,7 @@ fn show_clickable_notification(
 
 // 그 외 플랫폼: 클릭 처리 없이 기존 플러그인 경로를 그대로 쓴다
 #[cfg(not(any(windows, target_os = "macos")))]
-fn show_clickable_notification(
+pub(crate) fn show_clickable_notification(
     app: &AppHandle,
     title: String,
     body: String,
@@ -1436,6 +1441,7 @@ fn main() {
             shell_integration::init(&app.path().app_data_dir()?); // 세션 복원보다 먼저 — 되살린 세션도 주입 대상
             let ptys = app.state::<PtyManager>();
             ptys.start_status_thread(app.handle().clone());
+            sub_watch::start(app.handle().clone());
             let title = versioned_title(app.handle());
             for win in app.webview_windows().values() {
                 let _ = win.set_title(&title);

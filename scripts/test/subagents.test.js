@@ -39,6 +39,9 @@ module.exports = {
     const r6 = m.classifySubagent({ id: 'a2', state: 'idle', startedAt: now - 300_000, updatedAt: now - 100_000 }, 'done', now - 120_000, now);
     t.check('유휴 서브 + 메인 done 90초 이상도 방치(stalled)', r6.attention === 'stalled');
 
+    const r6b = m.classifySubagent({ id: 'a2', state: 'done', startedAt: now - 900_000, updatedAt: now - 600_000 }, 'done', now - 500_000, now);
+    t.check('메인이 보고를 받고 턴을 마친 세션은 방치 아님', r6b.attention === null, r6b.attention);
+
     // 6. 허가 대기 / 오류 / 재시작 반복(loop)
     const r7 = m.classifySubagent({ id: 'a3', state: 'waiting', startedAt: now - 5_000, updatedAt: now - 5_000 }, 'running', now - 5_000, now);
     t.check('waiting 은 즉시 waiting 주의', r7.attention === 'waiting');

@@ -105,7 +105,7 @@ const METRICS_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_SUBAGENTS: usize = 24;
 
 /// 파일 꼬리 n 바이트의 줄들. 중간에서 잘린 첫 줄은 버린다 (파일 전체를 읽은 경우는 유지)
-fn read_tail_lines(path: &Path, n: u64) -> Option<(Vec<String>, bool)> {
+pub(crate) fn read_tail_lines(path: &Path, n: u64) -> Option<(Vec<String>, bool)> {
     let mut f = fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
     let start = len.saturating_sub(n);
@@ -1390,11 +1390,16 @@ pub(crate) fn forget_rollout(tab: &str) {
 }
 
 #[cfg(unix)]
-fn pinned_rollout(tab: &str, pids: &[u32]) -> Option<std::path::PathBuf> {
+pub(crate) fn open_rollouts(pids: &[u32]) -> Vec<String> {
     let list = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
-    let open = crate::resume::run_tool(crate::resume::LSOF, &["-w", "-n", "-P", "-p", &list, "-Fpn"])
+    crate::resume::run_tool(crate::resume::LSOF, &["-w", "-n", "-P", "-p", &list, "-Fpn"])
         .map(|t| open_rollout_paths(&t, pids))
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+#[cfg(unix)]
+fn pinned_rollout(tab: &str, pids: &[u32]) -> Option<std::path::PathBuf> {
+    let open = open_rollouts(pids);
     let mut cache = crate::util::plock(pinned_rollouts());
     if let Some(p) = open.into_iter().next() {
         let p = std::path::PathBuf::from(p);

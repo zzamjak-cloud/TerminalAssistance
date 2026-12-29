@@ -6,6 +6,8 @@
 const SUBAGENT_HUNG_MS = 5 * 60 * 1000;
 // 서브 에이전트가 완료/유휴인데 메인 세션도 쉬는 상태가 이 시간 넘게 이어지면 방치(stalled) 의심
 const SUBAGENT_STALLED_MS = 90 * 1000;
+// 메인의 턴 종료가 상태에 반영되기까지의 지연(출력 정적으로 판정하는 세션은 5초 이상) — 이만큼 늦은 것은 순서를 따지지 않는다
+const SUBAGENT_MAIN_LAG_MS = 10 * 1000;
 // 완료된 항목은 이 시간이 지나면 목록에서 뺀다 — 방치 알림(90초)이 먼저 뜬 뒤 사라지게 더 길게 둔다
 const SUBAGENT_DONE_HIDE_MS = 3 * 60 * 1000;
 // 재시작 횟수가 이 이상 누적되면 재시작 루프 의심
@@ -51,8 +53,9 @@ function classifySubagent(sub, mainStatus, mainLastChangeAt, now) {
     else if (restarts >= SUBAGENT_LOOP_RESTARTS) attention = 'loop';
   } else if (state === 'done' || state === 'idle') {
     const mainIdle = mainStatus === 'idle' || mainStatus === 'done';
-    const settledAt = Math.max(updatedAt, Number(mainLastChangeAt) || 0);
-    if (mainIdle && settledAt > 0 && Math.max(0, tsNow - settledAt) >= SUBAGENT_STALLED_MS) {
+    // 메인이 서브가 끝난 뒤에 턴을 마쳤다면 보고를 받고 끝낸 것이라 방치가 아니다
+    const unread = updatedAt + SUBAGENT_MAIN_LAG_MS >= (Number(mainLastChangeAt) || 0);
+    if (mainIdle && unread && updatedAt > 0 && Math.max(0, tsNow - updatedAt) >= SUBAGENT_STALLED_MS) {
       attention = 'stalled';
     } else if (state === 'idle' && restarts >= SUBAGENT_LOOP_RESTARTS) {
       attention = 'loop';

@@ -266,6 +266,21 @@ const EN: &[(&str, &str)] = &[
     ("커밋 메시지를 입력하세요", "Enter a commit message"),
     ("커밋할 파일을 선택하세요", "Select files to commit"),
     ("브랜치에서만 push 할 수 있습니다", "Can only push from a branch"),
+    // 서브 에이전트 감시
+    ("기다린다고 하고 멈춤", "stopped after saying it was waiting"),
+    ("도구 호출 중 멈춤", "stuck in a tool call"),
+    ("끝났는데 이어받지 않음", "finished but never picked up"),
+    ("{name}: {min}분째 조용함, {why}", "{name}: silent for {min} min, {why}"),
+    ("서브 에이전트 정체 — 여러 번 깨웠지만 그대로입니다", "Subagent stalled — still stuck after several wake-ups"),
+    ("서브 에이전트 정체 — 메인이 허가를 기다립니다", "Subagent stalled — main session is awaiting permission"),
+    ("서브 에이전트 정체 — 메인이 작업 중에 멈춰 깨울 수 없습니다", "Subagent stalled — main session is stuck mid-task and can't be woken"),
+    ("서브 에이전트 정체 — 입력창에 쓰던 글이 있어 깨우지 않았습니다", "Subagent stalled — not woken because of unsent text in the input"),
+    ("서브 에이전트 정체 — 메인을 깨웠습니다", "Subagent stalled — woke the main session"),
+    ("서브 에이전트 정체 — 깨우기 프롬프트가 전송되지 않았을 수 있습니다 (허가 창 확인 필요)", "Subagent stalled — the wake-up prompt may not have been sent (check for a permission prompt)"),
+    (
+        "[서브 에이전트 감시 {mark}] 정체 감지 — {what}. 메시지를 보내 상태를 묻거나 남은 일을 이어 맡기고, 끝난 에이전트의 결과는 확인해 다음 작업을 진행해 주세요. 남은 일이 없으면 그대로 마치면 됩니다.",
+        "[Subagent watch {mark}] Stall detected — {what}. Message them to ask for status or hand over the remaining work, review results from finished agents, and continue with the next step. If nothing is left, just finish.",
+    ),
 ];
 
 #[cfg(test)]

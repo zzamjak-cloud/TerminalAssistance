@@ -78,7 +78,8 @@
       keepRunningOnClose: patch.keepRunningOnClose ?? null,
       agentControl: patch.agentControl ?? null,
       contextWarnClaudeK: patch.contextWarnClaudeK ?? null,
-      contextWarnCodexPct: patch.contextWarnCodexPct ?? null
+      contextWarnCodexPct: patch.contextWarnCodexPct ?? null,
+      subagentAutoWake: patch.subagentAutoWake ?? null
     }),
 
     // 설치된 셸 자동 감지 목록 — [{ label, value }] (설정 드롭다운용, 빈 value = OS 기본)

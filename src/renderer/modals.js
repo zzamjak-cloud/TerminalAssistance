@@ -673,6 +673,8 @@ Object.assign(App, {
             ${group(tr('컨텍스트 경고'), '', tr('에이전트가 응답을 마쳤을 때 대화가 길면 터미널 하단에 알립니다. 입력은 자동으로 보내지 않습니다.'))}
             ${row(tr('Claude Code 경고 기준'), tr('K 토큰 · 0 = 끔'), `<input type="number" id="m-ctx-claude" min="0" max="10000" value="${Number(st.contextWarnClaudeK ?? 200)}">`, ' compact')}
             ${row(tr('Codex 경고 기준'), tr('컨텍스트 창 대비 % · 0 = 끔'), `<input type="number" id="m-ctx-codex" min="0" max="100" value="${Number(st.contextWarnCodexPct ?? 60)}">`, ' compact')}
+            ${group(tr('서브 에이전트 감시'))}
+            ${toggle('m-subagent-wake', st.subagentAutoWake === true, tr('멈춘 서브 에이전트 자동 깨우기'), tr('서브 에이전트가 15~30분 넘게 멈추거나, 끝났는데 메인이 이어받지 않으면 메인에 확인 프롬프트를 자동으로 보냅니다(토큰 사용). 허가 대기 중이거나 입력창에 쓰던 글이 있으면 보내지 않고 알림만 띄웁니다. Claude Code(훅을 켜야 함)와 macOS·Linux 의 Codex·Antigravity CLI 에서 동작합니다.'))}
             ${group(tr('세션 실행'))}
             ${toggle('m-keep-running', st.keepRunningOnClose !== false, tr('창을 닫아도 백그라운드에서 계속 실행'), tr('창을 닫으면 메뉴 막대(Windows: 알림 영역) 아이콘으로 숨고, 세션·폰 원격·알림은 계속 동작합니다. 완전히 끄려면 아이콘 메뉴의 종료(macOS 는 Cmd+Q 도 가능)를 쓰세요.'))}
             ${toggle('m-claude-classic', st.claudeClassicRenderer !== false, tr('Claude Code 클래식 렌더러'), tr('대화를 터미널 스크롤백에 남겨 PC 스크롤·드래그 선택과 폰 스와이프가 매끄럽습니다. 끄면 Claude Code 기본 전체 화면 모드로 실행됩니다. 새 세션부터 적용됩니다.'))}
@@ -822,6 +824,7 @@ Object.assign(App, {
             killBackgroundOnClose: m.querySelector('#m-kill-bg').checked,
             keepRunningOnClose: m.querySelector('#m-keep-running').checked,
             agentControl: m.querySelector('#m-agent-control').checked,
+            subagentAutoWake: m.querySelector('#m-subagent-wake').checked,
             contextWarnClaudeK: Math.max(0, Math.round(Number(m.querySelector('#m-ctx-claude').value) || 0)),
             contextWarnCodexPct: Math.max(0, Math.min(100, Math.round(Number(m.querySelector('#m-ctx-codex').value) || 0))),
             lineHeight: Number(m.querySelector('#m-line-height').value),

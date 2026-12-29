@@ -56,7 +56,7 @@ const TAP_CAP: usize = 256;
 const EVENT_CAP: usize = 256; // 원격용 세션 이벤트 버퍼
 
 /// 현재 시각 (unix millis) — 세션 생성 순서 보존용
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
@@ -84,6 +84,7 @@ pub struct SessionMeta {
     pub created_at_ms: u64, // 생성 시각 — 목록 정렬·재시작 복원 순서 보존용
     pub waiting: bool,      // 허가 대기 신호 (훅 상태 파일 또는 OSC 알림)
     pub waiting_cleared_ms: u64, // 마지막 사용자 입력 시각 — 이보다 낡은 훅 waiting 은 무시
+    pub input_dirty: bool,  // 마지막 Enter 뒤로 친 글이 있는가 (입력창에 쓰던 글이 남아 있을 수 있다)
     pub hook_seen: bool,    // 이 세션의 훅 상태 파일이 살아 있는가 (= 완료를 훅으로 판정)
     pub hook_done: bool,    // 마지막 훅 이벤트가 Stop(완료) 인가
     pub hook_done_ts: u64,  // 그 Stop 신호의 시각
@@ -685,6 +686,21 @@ fn next_status(m: &mut SessionMeta, quiet_ms: u128, busy_ms: u128, hook_fresh_do
     }
 }
 
+/// 입력 한 조각을 보낸 뒤 입력창에 글이 남는가. 붙여넣기는 글로, 그 밖의 ESC 시퀀스(방향키·포커스·마우스)는 무시,
+/// Enter·Ctrl+C·Ctrl+U 는 비움으로 본다. 지우기(Backspace)는 다 지웠는지 알 수 없어 그대로 둔다
+fn dirty_after(dirty: bool, data: &str) -> bool {
+    if data.starts_with("\x1b[200~") {
+        return true;
+    }
+    if data.starts_with('\x1b') {
+        return dirty;
+    }
+    match data.rfind(['\r', '\x03', '\x15']) {
+        Some(i) => data[i + 1..].chars().any(|c| !c.is_control()),
+        None => dirty || data.chars().any(|c| !c.is_control()),
+    }
+}
+
 impl PtyManager {
     pub fn new() -> Self {
         PtyManager {
@@ -912,6 +928,7 @@ impl PtyManager {
             created_at_ms,
             waiting: false,
             waiting_cleared_ms: 0,
+            input_dirty: false,
             hook_seen: false,
             hook_done: false,
             hook_done_ts: 0,
@@ -1120,6 +1137,7 @@ impl PtyManager {
             if let Some(m) = map.get_mut(id) {
                 m.waiting = false;
                 m.waiting_cleared_ms = now_ms();
+                m.input_dirty = dirty_after(m.input_dirty, data);
             }
         }
         // 맵 락은 조회 즉시 놓고 세션별 락으로 쓰기 — 한 세션의 블로킹 write 가
@@ -1438,6 +1456,26 @@ impl PtyManager {
     }
 
     /// 훅 상태 파일이 살아 있는가 — 에이전트 조작 API 의 전경 에이전트 판별 근거 중 하나
+    /// 입력창에 보내지 않은 글이 남아 있을 수 있는가
+    pub fn input_dirty(&self, id: &str) -> bool {
+        plock(&self.metas).get(id).is_some_and(|m| m.input_dirty)
+    }
+
+    /// 보냈지만 화면에 나타나지 않은(입력창이 받지 않은) 글을 '쓰던 글'로 세지 않는다
+    pub fn clear_input_dirty(&self, id: &str) {
+        if let Some(m) = plock(&self.metas).get_mut(id) {
+            m.input_dirty = false;
+        }
+    }
+
+    /// 누적 출력 위치와, `from` 뒤에 나온 출력 (지난 실행에서 복원한 화면은 뺀다)
+    pub fn output_since(&self, id: &str, from: u64) -> (u64, Vec<u8>) {
+        let Some(chan) = plock(&self.chans).get(id).cloned() else { return (0, Vec::new()) };
+        let g = plock(&chan.inner);
+        let n = (g.total.saturating_sub(from.max(g.seed_len)) as usize).min(g.scrollback.len());
+        (g.total, g.scrollback[g.scrollback.len() - n..].to_vec())
+    }
+
     pub fn hook_seen(&self, id: &str) -> bool {
         plock(&self.metas).get(id).is_some_and(|m| !m.exited && m.hook_seen)
     }
@@ -1575,6 +1613,18 @@ mod tests {
         assert_eq!(parse_osc133(&got[0]), Some(Osc133::CommandEnd(Some(2))));
     }
 
+    #[test]
+    fn 쓰던_글이_남았는지_추적한다() {
+        assert!(dirty_after(false, "a"));
+        assert!(dirty_after(true, "\x7f"));
+        assert!(!dirty_after(true, "\r"));
+        assert!(!dirty_after(true, "\x03"));
+        assert!(!dirty_after(false, "\x1b[A"));
+        assert!(!dirty_after(false, "\x1b[I"));
+        assert!(dirty_after(false, "\x1b[200~줄1\r줄2\x1b[201~"));
+        assert!(!dirty_after(false, "ls\r"));
+    }
+
     fn meta_for_status() -> SessionMeta {
         let now = Instant::now();
         SessionMeta {
@@ -1589,6 +1639,7 @@ mod tests {
             created_at_ms: 0,
             waiting: false,
             waiting_cleared_ms: 0,
+            input_dirty: false,
             hook_seen: false,
             hook_done: false,
             hook_done_ts: 0,
@@ -1876,6 +1927,7 @@ mod tests {
                 created_at_ms: 1,
                 waiting: false,
                 waiting_cleared_ms: 0,
+                input_dirty: false,
                 hook_seen: false,
                 hook_done: false,
                 hook_done_ts: 0,

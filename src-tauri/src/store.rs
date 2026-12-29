@@ -114,6 +114,9 @@ pub struct Settings {
     /// zsh·bash 세션에 OSC 133 셸 통합(명령 종료 코드·프롬프트 위치)을 주입 — 새 세션부터 적용
     #[serde(rename = "shellIntegration", default = "default_true")]
     pub shell_integration: bool,
+    /// Claude Code 서브 에이전트가 멈추거나 메인이 결과를 이어받지 않으면 메인에 확인 프롬프트를 자동으로 보낸다 (토큰을 쓰므로 기본 꺼짐)
+    #[serde(rename = "subagentAutoWake", default)]
+    pub subagent_auto_wake: bool,
 }
 
 fn default_font_size() -> u32 {
@@ -156,6 +159,7 @@ impl Default for Settings {
             agent_control: false,
             restore_screen: true,
             shell_integration: true,
+            subagent_auto_wake: false,
         }
     }
 }
