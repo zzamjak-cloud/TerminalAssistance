@@ -1,6 +1,7 @@
 // 서브 에이전트 정체 감시 — 일을 맡긴 서브가 멈췄거나, 끝났는데 메인이 이어받지 않으면 메인에 프롬프트를 보내 깨운다.
 // 화면(웹뷰)이 아니라 여기서 감시·전송한다: 창이 가려지거나 숨으면 웹뷰 타이머가 멈출 수 있어 밤샘 실행을 지키지 못한다.
 // 입력은 메인이 턴을 끝내고 쉬는 것이 확실할 때만 보낸다 — 허가·선택 창에 Enter 가 들어가면 임의 승인이 된다.
+#![cfg_attr(not(unix), allow(dead_code))] // Windows 는 전경 프로세스를 몰라 Claude Code 만 감시한다
 use crate::context::{find_claude_transcript, read_tail_lines};
 use crate::i18n::{tr, trf};
 use crate::pty::PtyManager;
@@ -255,13 +256,18 @@ fn confirm(received: impl Fn() -> bool) -> bool {
     })
 }
 
-/// 붙여넣기 + Enter 로 보내고 UserPromptSubmit 훅 기록으로 전송을 확인한다
-fn send_claude(ptys: &PtyManager, tab: &str, text: &str) -> bool {
+/// 붙여넣기 + Enter 로 보내고 UserPromptSubmit 훅 기록으로 전송을 확인한다.
+/// Stop 훅 없이 끝난 턴(API 오류·사용량 한도)에는 선택 메뉴가 떠 있을 수 있어 화면에 나타난 글에만 Enter 를 누른다
+fn send_claude(ptys: &PtyManager, tab: &str, text: &str, mark: &str) -> bool {
+    let state = || crate::hooks::state_of(tab);
     let received = || crate::hooks::received_prompt(tab, text);
+    if state().as_deref() != Some("done") {
+        return send_echoed(ptys, tab, text, mark, received);
+    }
     paste(ptys, tab, text);
     // Enter 직전에 다시 본다 — 그사이 허가 창이 떴으면 누르지 않는다
     for _ in 0..2 {
-        if crate::hooks::state_of(tab).as_deref() == Some("waiting") {
+        if state().as_deref() != Some("done") {
             break;
         }
         ptys.write(tab, "\r");
@@ -272,9 +278,9 @@ fn send_claude(ptys: &PtyManager, tab: &str, text: &str) -> bool {
     received()
 }
 
-/// 훅이 없는 도구용. 서브의 허가 창은 기록에 남지 않은 채 메인 화면에 뜨고 Enter 로 승인된다 —
+/// 메인이 쉬는 것을 훅으로 확인하지 못할 때. 서브의 허가 창은 기록에 남지 않은 채 메인 화면에 뜨고 Enter 로 승인된다 —
 /// 그 창은 붙여넣기를 무시하므로, 이번 글의 표식이 화면에 나타났을 때만 Enter 를 누른다
-fn send_echoed(ptys: &PtyManager, tab: &str, text: &str, mark: &str, record: &Path) -> bool {
+fn send_echoed(ptys: &PtyManager, tab: &str, text: &str, mark: &str, received: impl Fn() -> bool) -> bool {
     let (from, _) = ptys.output_since(tab, u64::MAX);
     paste(ptys, tab, text);
     if !shows(&ptys.output_since(tab, from).1, mark) {
@@ -282,7 +288,7 @@ fn send_echoed(ptys: &PtyManager, tab: &str, text: &str, mark: &str, record: &Pa
         return false;
     }
     ptys.write(tab, "\r");
-    confirm(|| read_tail_lines(record, TAIL_BYTES).is_some_and(|(l, _)| l.iter().any(|l| l.contains(mark))))
+    confirm(received)
 }
 
 fn shows(out: &[u8], mark: &str) -> bool {
@@ -405,26 +411,30 @@ fn letters(s: &str) -> impl Iterator<Item = char> + '_ {
     s.chars().filter(|c| c.is_alphanumeric())
 }
 
-/// 대화의 최근 메시지들이 화면(`screen` = 글자·숫자만)에 나온 비율과 마지막 사용자 입력 시각.
-/// 마지막 사용자 입력이 화면에 없거나, 맞은 글이 너무 짧아 다른 대화와 구분되지 않으면 None
+/// 대화의 마지막 사용자 입력과 최근 응답들이 화면(`screen` = 글자·숫자만)에 나온 비율과 그 대화의 마지막 메시지 시각.
+/// 긴 턴에서는 사용자 입력이 화면에서 밀려나므로 응답 둘 이상이 맞아도 인정한다.
+/// 맞은 글이 너무 짧아 다른 대화와 구분되지 않으면 None
 fn codex_on_screen(rows: &[Value], screen: &str) -> Option<(usize, u64)> {
     const MIN_LETTERS: usize = 12;
-    let said: Vec<(&Value, String)> = rows
-        .iter()
-        .rev()
-        .filter(|v| codex_kind(v) == "message" && matches!(v["payload"]["role"].as_str(), Some("user" | "assistant")))
-        .filter_map(|v| {
+    let said = |role: &'static str| {
+        rows.iter().rev().filter(move |v| codex_kind(v) == "message" && v["payload"]["role"] == role).filter_map(move |v| {
             let text = v["payload"]["content"].as_array()?.iter().filter_map(|c| c["text"].as_str()).collect::<String>();
-            let injected = v["payload"]["role"] == "user" && (text.starts_with('<') || text.starts_with("# AGENTS.md"));
+            let injected = role == "user" && (text.starts_with('<') || text.starts_with("# AGENTS.md"));
             let head: String = letters(&text).take(24).collect();
-            (!injected && !head.is_empty()).then_some((v, head))
+            (!injected && !head.is_empty()).then_some((ts_of(v)?, head))
         })
-        .take(4)
-        .collect();
-    let user = said.iter().find(|(v, _)| v["payload"]["role"] == "user").filter(|(_, h)| screen.contains(h.as_str()))?;
-    let hits: Vec<&String> = said.iter().map(|(_, h)| h).filter(|h| screen.contains(h.as_str())).collect();
-    let enough = hits.iter().map(|h| h.chars().count()).sum::<usize>() >= MIN_LETTERS && hits.len() * 2 >= said.len();
-    enough.then(|| Some((hits.len() * 100 / said.len(), ts_of(user.0)?)))?
+    };
+    let user = said("user").next();
+    let replies: Vec<(u64, String)> = said("assistant").take(4).collect();
+    let shown = |h: &String| screen.contains(h.as_str());
+    let user_shown = user.as_ref().is_some_and(|(_, h)| shown(h));
+    let hits: Vec<&String> = replies.iter().chain(&user).map(|(_, h)| h).filter(|h| shown(h)).collect();
+    let total = replies.len() + usize::from(user.is_some());
+    let enough = hits.iter().map(|h| h.chars().count()).sum::<usize>() >= MIN_LETTERS
+        && hits.len() * 2 >= total
+        && (user_shown || hits.len() >= 2);
+    let at = replies.iter().chain(&user).map(|(t, _)| *t).max()?;
+    enough.then_some((hits.len() * 100 / total, at))
 }
 
 /// 공유 데몬에 붙은 TUI 는 기록 파일을 열지 않고 대화 id 도 남기지 않는다 — 탭 화면과 대화 내용을 대조해 찾는다.
@@ -441,7 +451,13 @@ fn codex_by_screen(t: &ResumeTarget, pid: u32, ptys: &PtyManager, pins: &mut Cod
     if let Some((_, path)) = hit {
         pins.insert(t.id.clone(), (pid, path));
     }
-    pins.get(&t.id).filter(|(p, _)| *p == pid).map(|(_, path)| path.clone())
+    pinned(pins, &t.id, pid)
+}
+
+/// 기억해 둔 대화. 다른 탭도 같은 대화로 연결됐으면 어느 쪽인지 알 수 없어 쓰지 않는다
+fn pinned(pins: &CodexPins, tab: &str, pid: u32) -> Option<PathBuf> {
+    let (_, path) = pins.get(tab).filter(|(p, _)| *p == pid)?;
+    (!pins.iter().any(|(id, (_, other))| id != tab && other == path)).then(|| path.clone())
 }
 
 #[cfg(unix)]
@@ -547,7 +563,6 @@ fn agy_view(t: &ResumeTarget, pids: &[u32]) -> Option<View> {
     agy_view_in(&dir, &id, t.created_at_ms)
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
 fn agy_locks(lsof_text: &str) -> Vec<String> {
     crate::resume::parse_lsof_pn(lsof_text)
         .into_iter()
@@ -566,7 +581,11 @@ fn check_tab(
 ) {
     let ptys = app.state::<PtyManager>();
     let Some(target) = ptys.target(&tab.id) else { return };
-    let Some((tool, _pids)) = foreground(&target) else { return };
+    let front = foreground(&target);
+    if !matches!(front, Some((Tool::Codex, _))) {
+        _pins.remove(&tab.id);
+    }
+    let Some((tool, _pids)) = front else { return };
     let view = match tool {
         Tool::Claude => claude_view(&tab.id, started),
         #[cfg(unix)]
@@ -613,8 +632,10 @@ fn check_tab(
             &[("mark", &mark), ("what", &what)],
         );
         let sent = match tool {
-            Tool::Claude => send_claude(&ptys, &target.id, &prompt),
-            _ => send_echoed(&ptys, &target.id, &prompt, &mark, &path),
+            Tool::Claude => send_claude(&ptys, &target.id, &prompt, &mark),
+            _ => send_echoed(&ptys, &target.id, &prompt, &mark, || {
+                read_tail_lines(&path, TAIL_BYTES).is_some_and(|(l, _)| l.iter().any(|l| l.contains(&mark)))
+            }),
         };
         if sent {
             tr("서브 에이전트 정체 — 메인을 깨웠습니다")
@@ -642,7 +663,9 @@ pub fn start(app: AppHandle) {
             if !plock(&app.state::<Mutex<Store>>()).data.settings.subagent_auto_wake {
                 continue;
             }
-            for tab in app.state::<PtyManager>().list() {
+            let tabs = app.state::<PtyManager>().list();
+            pins.retain(|id, _| tabs.iter().any(|t| t.id == *id && t.status != crate::pty::Status::Exited));
+            for tab in tabs {
                 if tab.status != crate::pty::Status::Exited {
                     check_tab(&app, &tab, started, idle, &mut seen, &mut pins);
                 }
@@ -842,5 +865,20 @@ mod tests {
         assert!(sb.is_none(), "같은 짧은 입력만으로는 고르지 않는다");
         assert!(codex_on_screen(&c, &screen).is_none());
         assert!(codex_on_screen(&a, "다른화면").is_none());
+        // 긴 턴: 사용자 입력은 밀려나고 뒤쪽 응답만 화면에 남았다
+        let mut long = vec![m("06", "user", "진행해줘")];
+        long.extend((10..20).map(|i| m(&i.to_string(), "assistant", &format!("{i}번째 단계의 검증을 시작합니다"))));
+        let long = conv(&long);
+        assert!(codex_on_screen(&long, "18번째단계의검증을시작합니다19번째단계의검증을시작합니다17번째단계의검증을시작합니다").is_some());
+        assert!(codex_on_screen(&long, "진행해줘19번째단계의검증을시작합니다").is_none());
+    }
+
+    #[test]
+    fn 두_탭이_같은_대화로_연결되면_쓰지_않는다() {
+        let mut pins = CodexPins::from([("a".to_string(), (1, PathBuf::from("x"))), ("b".to_string(), (2, PathBuf::from("x")))]);
+        assert!(pinned(&pins, "a", 1).is_none() && pinned(&pins, "b", 2).is_none());
+        pins.insert("b".into(), (2, PathBuf::from("y")));
+        assert_eq!(pinned(&pins, "a", 1), Some(PathBuf::from("x")));
+        assert!(pinned(&pins, "a", 9).is_none(), "codex 를 다시 띄웠다");
     }
 }
