@@ -24,6 +24,47 @@ fn saved_off() -> &'static Mutex<HashMap<String, u64>> {
     SAVED_OFF.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// (바이트 위치, cols, rows) — 그 위치부터의 출력이 기록된 터미널 크기.
+/// TUI 출력은 커서 이동으로 가득해 기록 때와 다른 크기로 재생하면 글자가 흩어진다.
+pub type SizeMark = (u64, u16, u16);
+
+/// 복원 시드 — 지난 화면과 그 구간별 크기
+pub struct Seed {
+    pub text: String,
+    pub sizes: Vec<SizeMark>,
+}
+
+// 저장 파일 첫머리의 크기 이력. 사설 OSC 라 이 형식을 모르는 구버전 앱이 그대로 재생해도 보이지 않는다
+const SIZES_PREFIX: &str = "\x1b]7717;";
+// 크기 이력이 없는 구버전 저장본의 추정 크기 — 좁게 잡으면 깨지고 넓으면 대체로 온전하다
+const LEGACY_SIZE: SizeMark = (0, 120, 45);
+
+/// start 이후 구간의 크기 이력 (위치는 start 기준). start 시점에 유효하던 크기가 첫 항목이 된다
+pub fn sizes_from(sizes: &[SizeMark], start: u64) -> Vec<SizeMark> {
+    let first = sizes.iter().rposition(|m| m.0 <= start).unwrap_or(0);
+    let at = |i: usize, off: u64| if i == 0 { 0 } else { off - start };
+    sizes[first..].iter().enumerate().map(|(i, &(off, c, r))| (at(i, off), c, r)).collect()
+}
+
+fn encode_saved(text: &str, sizes: &[SizeMark]) -> String {
+    let marks: Vec<String> = sizes.iter().map(|(o, c, r)| format!("{o},{c},{r}")).collect();
+    format!("{SIZES_PREFIX}{}\x07{text}", marks.join(";"))
+}
+
+fn decode_saved(saved: &str) -> Seed {
+    let parsed = saved.strip_prefix(SIZES_PREFIX).and_then(|s| s.split_once('\x07')).and_then(|(head, text)| {
+        let sizes = head
+            .split(';')
+            .map(|m| {
+                let mut it = m.split(',');
+                Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+            })
+            .collect::<Option<Vec<SizeMark>>>()?;
+        Some(Seed { text: text.to_string(), sizes })
+    });
+    parsed.unwrap_or_else(|| Seed { text: saved.to_string(), sizes: vec![LEGACY_SIZE] })
+}
+
 /// 파일 이름으로 써도 안전한 세션 id 인가 (경로 이탈 방지)
 fn safe_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -51,8 +92,8 @@ pub fn tail_for_save(buf: &[u8]) -> Option<String> {
 
 // 모드 리셋: 대체 화면 해제 · SGR · 커서 표시 · 마우스 추적 · bracketed paste · 앱 커서 키/키패드 · 스크롤 영역.
 // 대체 화면은 ?1049l 대신 ?1047l 로 푼다 — xterm.js 의 1049l 은 저장된 커서(기본 좌상단)로 복귀해
-// 방금 쓴 복원 내용 위에 덮어쓰게 된다.
-const MODE_RESET: &str = "\x1b[?1047l\x1b[0m\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1l\x1b>\x1b[r";
+// 방금 쓴 복원 내용 위에 덮어쓰게 된다. 스크롤 영역 해제(CSI r)도 커서를 좌상단으로 보내므로 저장·복귀로 감싼다.
+const MODE_RESET: &str = "\x1b[?1047l\x1b[0m\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1l\x1b>\x1b7\x1b[r\x1b8";
 
 /// 저장된 꼬리 → 새 세션 스크롤백 초기값. 뒤에 모드 리셋과 구분선을 붙여
 /// 지난 화면의 TUI 모드가 새 셸 화면으로 새어 나오지 않게 한다.
@@ -154,20 +195,22 @@ pub fn save_all(app: &AppHandle) {
     }
     let ptys = app.state::<PtyManager>();
     let saved = plock(saved_off()).clone();
-    for (id, off, raw) in ptys.screen_tails(&saved) {
+    for (id, off, raw, sizes) in ptys.screen_tails(&saved) {
         let Some(text) = tail_for_save(&raw) else { continue };
-        if write_atomic(dir, &id, &text).is_ok() {
+        let sizes = sizes_from(&sizes, raw.len().saturating_sub(text.len()) as u64);
+        if write_atomic(dir, &id, &encode_saved(&text, &sizes)).is_ok() {
             plock(saved_off()).insert(id, off);
         }
     }
 }
 
 /// 복원 대상 세션의 저장본 → seed (설정이 꺼져 있거나 파일이 없으면 None)
-pub fn load_seed(id: &str, banner: &str) -> Option<String> {
+pub fn load_seed(id: &str, banner: &str) -> Option<Seed> {
     if !ENABLED.load(Ordering::Relaxed) {
         return None;
     }
-    read_in(DIR.get()?, id).map(|t| build_seed(&t, banner))
+    let saved = decode_saved(&read_in(DIR.get()?, id)?);
+    Some(Seed { text: build_seed(&saved.text, banner), sizes: saved.sizes })
 }
 
 /// 사용자가 탭을 닫았다 — 그 세션의 저장본을 지운다
@@ -243,7 +286,7 @@ mod tests {
         assert!(s.starts_with("hello\r\nworld\r\n"), "개행으로 끝나지 않으면 보충");
         for seq in [
             "\x1b[?1047l", "\x1b[0m", "\x1b[?25h", "\x1b[?1000l", "\x1b[?1002l", "\x1b[?1003l", "\x1b[?1006l",
-            "\x1b[?2004l", "\x1b[?1l", "\x1b>", "\x1b[r",
+            "\x1b[?2004l", "\x1b[?1l", "\x1b>", "\x1b7\x1b[r\x1b8",
         ] {
             assert!(s.contains(seq), "{seq:?} 누락");
         }
@@ -251,6 +294,26 @@ mod tests {
         assert!(s.ends_with("\x1b[2m── 이전 화면 (복원됨) ──\x1b[0m\r\n"));
         // 이미 개행으로 끝나면 빈 줄을 더하지 않는다
         assert!(build_seed("a\n", "b").starts_with("a\n\x1b[?1047l"));
+    }
+
+    #[test]
+    fn saved_sizes_roundtrip_and_legacy_fallback() {
+        let sizes = vec![(0, 100, 45), (7, 66, 45)];
+        let s = decode_saved(&encode_saved("한글\r\nb", &sizes));
+        assert_eq!((s.text.as_str(), &s.sizes), ("한글\r\nb", &sizes));
+        for legacy in ["old\r\n", "\x1b]7717;깨짐\x07x"] {
+            let s = decode_saved(legacy);
+            assert_eq!((s.text.as_str(), s.sizes), (legacy, vec![LEGACY_SIZE]));
+        }
+    }
+
+    #[test]
+    fn sizes_from_keeps_size_in_effect_at_cut() {
+        let sizes = [(0, 100, 30), (10, 80, 40), (20, 66, 40)];
+        assert_eq!(sizes_from(&sizes, 0), sizes);
+        assert_eq!(sizes_from(&sizes, 15), [(0, 80, 40), (5, 66, 40)]);
+        assert_eq!(sizes_from(&sizes, 20), [(0, 66, 40)]);
+        assert_eq!(sizes_from(&sizes, 99), [(0, 66, 40)]);
     }
 
     #[test]

@@ -21,6 +21,7 @@
 // 셸 통합(OSC 133, shell_integration.rs)이 켜진 zsh·bash 는 명령의 시작·종료를 알려 주므로,
 // 훅 없는 세션은 명령 종료(133;D)를 받는 즉시 완료/유휴를 판정한다 (next_status).
 use crate::i18n::{tr, trf};
+use crate::screens::{sizes_from, SizeMark};
 use crate::util::plock;
 use portable_pty::{native_pty_system, Child, MasterPty, PtySize};
 use serde::Serialize;
@@ -242,6 +243,7 @@ struct ChanInner {
     closed: bool,        // 셸 종료 또는 사용자 닫기
     cols: u16,           // 현재 PTY 크기 — 원격 뷰가 같은 격자로 그리도록 스냅샷에 싣는다
     rows: u16,
+    sizes: Vec<SizeMark>, // total 기준 크기 이력 — 스크롤백을 기록 당시 크기로 재생하는 데 쓴다
     paste_mode: PasteModeTracker,
     last_ack: Instant, // 마지막 데스크톱 ack — 원격 구독 중 stall 판정 기준
 }
@@ -265,6 +267,7 @@ impl SessionChan {
                 closed: false,
                 cols: 100,
                 rows: 30,
+                sizes: vec![(0, 100, 30)],
                 paste_mode: PasteModeTracker::default(),
                 last_ack: Instant::now(),
             }),
@@ -276,13 +279,15 @@ impl SessionChan {
     /// 재시작 복원: 지난 화면을 스크롤백 초기값으로 깐다. 리더·이미터가 뜨기 전에 호출해야 셸 출력보다 앞선다.
     /// emit 하지 않으므로 outstanding 은 그대로이고, 프론트는 스냅샷(getScrollback)으로 받는다.
     /// PasteModeTracker 는 거치지 않는다 — 지난 세션의 모드가 새 셸의 상태로 오인되지 않게.
-    fn seeded(seed: &str) -> Self {
+    fn seeded(seed: &str, sizes: &[SizeMark]) -> Self {
         let chan = Self::new();
         {
             let mut g = plock(&chan.inner);
             g.scrollback.extend_from_slice(seed.as_bytes());
             g.total = seed.len() as u64;
             g.seed_len = g.total;
+            let shell = (g.total, g.cols, g.rows);
+            g.sizes = sizes.iter().copied().filter(|m| m.0 < shell.0).chain([shell]).collect();
         }
         chan
     }
@@ -301,6 +306,9 @@ impl SessionChan {
         if g.scrollback.len() > SCROLLBACK_CAP + SCROLLBACK_SLACK {
             let excess = g.scrollback.len() - SCROLLBACK_CAP;
             g.scrollback.drain(..excess);
+            let start = g.total - g.scrollback.len() as u64;
+            let keep = g.sizes.iter().rposition(|m| m.0 <= start).unwrap_or(0);
+            g.sizes.drain(..keep);
         }
         // 원격 구독자가 있을 때만 복사본을 만든다. 같은 락 안에서 보내야
         // 원격 스냅샷과 청크 경계가 어긋나지 않는다
@@ -858,7 +866,7 @@ impl PtyManager {
         title: Option<String>,
         restore: Option<(String, u64)>,
         // 재시작 복원 시 지난 화면(모드 리셋·구분선 포함) — 스크롤백 초기값
-        seed: Option<String>,
+        seed: Option<crate::screens::Seed>,
         // true 면 zsh·bash 에 OSC 133 셸 통합을 주입 (스크립트가 없으면 조용히 주입 없이) — shell_integration.rs
         shell_integration: bool,
     ) -> Result<SessionInfo, String> {
@@ -941,8 +949,8 @@ impl PtyManager {
         };
         let info = meta.info();
 
-        let chan = Arc::new(match seed.as_deref() {
-            Some(s) if !s.is_empty() => SessionChan::seeded(s),
+        let chan = Arc::new(match &seed {
+            Some(s) if !s.text.is_empty() => SessionChan::seeded(&s.text, &s.sizes),
             _ => SessionChan::new(),
         });
         plock(&self.metas).insert(id.clone(), meta);
@@ -1185,6 +1193,11 @@ impl PtyManager {
             }
             g.cols = cols;
             g.rows = rows;
+            let mark = (g.total, cols, rows);
+            match g.sizes.last_mut() {
+                Some(last) if last.0 == mark.0 => *last = mark, // 그 사이 출력이 없었다
+                _ => g.sizes.push(mark),
+            }
         }
         let _ = self.events.send(PtyEvent::Resize { id: id.to_string(), cols, rows });
     }
@@ -1226,9 +1239,9 @@ impl PtyManager {
         crate::screens::remove(id); // 닫은 탭의 화면 저장본
     }
 
-    /// 화면 저장 대상 — 살아 있고 마지막 저장 이후 셸 출력이 늘어난 세션의 (id, 오프셋, 스크롤백 꼬리).
+    /// 화면 저장 대상 — 살아 있고 마지막 저장 이후 셸 출력이 늘어난 세션의 (id, 오프셋, 스크롤백 꼬리, 꼬리의 크기 이력).
     /// 시드만 있는 세션(복원 직후)은 건너뛴다 — 저장본을 시드로 덮어쓰면 구분선이 겹겹이 쌓인다.
-    pub fn screen_tails(&self, saved: &HashMap<String, u64>) -> Vec<(String, u64, Vec<u8>)> {
+    pub fn screen_tails(&self, saved: &HashMap<String, u64>) -> Vec<(String, u64, Vec<u8>, Vec<SizeMark>)> {
         let live: Vec<String> = plock(&self.metas).values().filter(|m| !m.exited).map(|m| m.id.clone()).collect();
         let mut out = Vec::new();
         for id in live {
@@ -1239,13 +1252,16 @@ impl PtyManager {
             }
             // 여유분을 더 떠 둔다 — tail_for_save 가 잘림 여부를 길이로 판단하고 문자·줄 경계를 맞춘다
             let start = g.scrollback.len().saturating_sub(crate::screens::TAIL_MAX + 4096);
-            out.push((id, g.total, g.scrollback[start..].to_vec()));
+            let tail = g.scrollback[start..].to_vec();
+            let sizes = sizes_from(&g.sizes, g.total - tail.len() as u64);
+            out.push((id, g.total, tail, sizes));
         }
         out
     }
 
     /// 웹뷰 복구용 스크롤백 스냅샷.
     /// off = 누적 emit 바이트 — 프론트는 off 이전의 큐잉된 이벤트를 중복으로 버린다.
+    /// sizes = [[길이, cols, rows]] — data 를 앞에서부터 나눈 구간별 기록 당시 크기 (길이는 JS 문자열 단위 UTF-16).
     /// 새 웹뷰는 아직 아무것도 소비하지 않았으므로 outstanding 을 리셋한다.
     pub fn scrollback(&self, id: &str) -> serde_json::Value {
         let chan = plock(&self.chans).get(id).cloned();
@@ -1253,8 +1269,16 @@ impl PtyManager {
             let mut g = plock(&chan.inner);
             g.outstanding = 0;
             chan.cv.notify_all();
-            let text = String::from_utf8_lossy(&g.scrollback).into_owned();
-            serde_json::json!({ "data": text, "off": g.total, "seed": g.seed_len })
+            let marks = sizes_from(&g.sizes, g.total - g.scrollback.len() as u64);
+            let mut text = String::with_capacity(g.scrollback.len());
+            let mut sizes = Vec::with_capacity(marks.len());
+            for (i, &(from, cols, rows)) in marks.iter().enumerate() {
+                let to = marks.get(i + 1).map_or(g.scrollback.len(), |m| m.0 as usize);
+                let part = String::from_utf8_lossy(&g.scrollback[from as usize..to]);
+                sizes.push((part.encode_utf16().count(), cols, rows));
+                text.push_str(&part);
+            }
+            serde_json::json!({ "data": text, "off": g.total, "seed": g.seed_len, "sizes": sizes })
         } else {
             serde_json::json!({ "data": "", "off": 0, "seed": 0 })
         }
@@ -1737,7 +1761,7 @@ mod tests {
     #[test]
     fn seeded_chan_orders_seed_before_output_with_consistent_offsets() {
         let seed = "old screen\r\n";
-        let chan = SessionChan::seeded(seed);
+        let chan = SessionChan::seeded(seed, &[]);
         {
             let g = plock(&chan.inner);
             assert_eq!((g.total, g.seed_len, g.outstanding), (seed.len() as u64, seed.len() as u64, 0));
@@ -1759,8 +1783,29 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_and_tail_carry_size_history() {
+        let m = manager_with_session("s");
+        let mut meta = meta_for_status();
+        meta.id = "s".into();
+        plock(&m.metas).insert("s".into(), meta);
+        plock(&m.chans).insert("s".into(), Arc::new(SessionChan::seeded("한글\r\n", &[(0, 66, 45)])));
+        m.resize("s", 90, 40); // 출력 전 크기 변경은 셸 시작 크기를 대체한다
+        assert!(m.screen_tails(&HashMap::new()).is_empty(), "크기 변경만으로는 저장하지 않는다");
+        let chan = plock(&m.chans).get("s").cloned().unwrap();
+        chan.append_emitted("가나");
+        m.resize("s", 50, 40);
+        chan.append_emitted("end");
+        assert_eq!(m.scrollback("s")["sizes"], serde_json::json!([[4, 66, 45], [2, 90, 40], [3, 50, 40]]));
+        assert_eq!(m.screen_tails(&HashMap::new())[0].3, [(0, 66, 45), (8, 90, 40), (14, 50, 40)]);
+        // 앞부분이 잘려도 남은 첫 구간의 크기를 안다
+        let big = "x".repeat(SCROLLBACK_CAP + SCROLLBACK_SLACK);
+        chan.append_emitted(&big);
+        assert_eq!(m.scrollback("s")["sizes"], serde_json::json!([[SCROLLBACK_CAP, 50, 40]]));
+    }
+
+    #[test]
     fn seed_containing_bracketed_paste_does_not_leak_into_tracker() {
-        let chan = SessionChan::seeded("\x1b[?2004h prompt");
+        let chan = SessionChan::seeded("\x1b[?2004h prompt", &[]);
         assert!(!chan.remote_sub(0).bracketed_paste);
         chan.append_emitted("\x1b[?2004h");
         assert!(chan.remote_sub(0).bracketed_paste);
@@ -1775,7 +1820,7 @@ mod tests {
         meta.last_output = now;
         plock(&m.metas).insert("s".into(), meta);
         // chan 을 시드 채널로 교체
-        plock(&m.chans).insert("s".into(), Arc::new(SessionChan::seeded("seed\r\n")));
+        plock(&m.chans).insert("s".into(), Arc::new(SessionChan::seeded("seed\r\n", &[(0, 66, 45)])));
         assert!(m.screen_tails(&HashMap::new()).is_empty(), "시드뿐이면 저장하지 않는다");
         let chan = plock(&m.chans).get("s").cloned().unwrap();
         chan.append_emitted("new\r\n");

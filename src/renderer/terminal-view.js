@@ -1689,15 +1689,41 @@ const TerminalView = {
     });
   },
 
-  // 복구: 백엔드 스크롤백 스냅샷 주입 후, 스냅샷 이후(off 기준) 도착분만 이어붙인다
+  // 복구: 백엔드 스크롤백 스냅샷 주입 후, 스냅샷 이후(off 기준) 도착분만 이어붙인다.
+  // TUI 출력은 커서 이동으로 가득해 기록 때와 다른 크기로 재생하면 글자가 흩어진다 —
+  // snap.sizes 의 구간마다 xterm 을 그때 크기로 맞춰 재생하고, 끝난 뒤 패널 크기로 되돌린다.
+  // 재생이 끝날 때까지 frozen 을 유지해 라이브 출력과 리핏이 끼어들지 않게 한다.
   restore(id, snap) {
     const v = this.views.get(id);
     if (!v) return;
-    if (snap && snap.data) {
-      v.term.write(snap.data, () => {
-        if (this.isActive(id)) this.scrollToBottom(id);
-      });
+    const data = (snap && snap.data) || '';
+    const parts = [];
+    let pos = 0;
+    for (const [len, cols, rows] of (snap && snap.sizes) || []) {
+      parts.push({ data: data.slice(pos, pos + len), cols, rows });
+      pos += len;
     }
+    if (pos < data.length) parts.push({ data: data.slice(pos) });
+    const next = () => {
+      if (this.views.get(id) !== v) return; // 재생 중 닫힌 세션
+      const part = parts.shift();
+      if (!part) {
+        this._finishRestore(id, v, snap);
+        return;
+      }
+      if (part.cols) {
+        try { v.term.resize(part.cols, part.rows); } catch (_) {}
+      }
+      if (part.data) v.term.write(part.data, next);
+      else next();
+    };
+    next();
+  },
+
+  _finishRestore(id, v, snap) {
+    v.frozen = false;
+    // 라이브 출력은 PTY 의 현재 크기로 나오므로 큐를 쓰기 전에 맞춘다
+    if (this.isActive(id)) this._fitView(id, v);
     for (const p of v.queue) {
       if (!snap || p.off >= snap.off) {
         v.term.write(p.data, () => {
@@ -1709,7 +1735,6 @@ const TerminalView = {
     }
     v.queue = [];
     v.queueBytes = 0;
-    v.frozen = false;
     if (this.isActive(id)) this.scrollToBottom(id, true);
   },
 
@@ -1974,6 +1999,7 @@ const TerminalView = {
   // 넘치면 holder 스크롤), 패널에 맞는 크기는 '데스크톱 희망 크기'로만 백엔드에 보낸다
   // (백엔드가 기록해 두었다가 제어권 반환 시 복원한다).
   _fitView(id, v) {
+    if (v.frozen) return; // 복구 재생 중 — 끝나면 _finishRestore 가 맞춘다
     if (!v.remoteSize) {
       try { v.fit.fit(); } catch (_) {}
       this._syncPtySize(id, v);

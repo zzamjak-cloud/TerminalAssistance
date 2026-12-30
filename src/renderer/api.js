@@ -148,7 +148,7 @@
     closeSession: (id) => invoke('close_session', { id }),
     renameSession: (id, title) => invoke('rename_session', { id, title }),
     ackSession: (id) => invoke('ack_session', { id }),
-    // 웹뷰 리로드/크래시 복구용 스크롤백 스냅샷 { data, off }
+    // 웹뷰 리로드/크래시 복구용 스크롤백 스냅샷 { data, off, seed, sizes: [[길이, cols, rows]] }
     getScrollback: (id) => invoke('get_scrollback', { id }),
     // 출력 소비 확인 (flow control) — xterm 기록 완료 바이트 수
     ackData: (id, bytes) => invoke('ack_data', { id, bytes }),
